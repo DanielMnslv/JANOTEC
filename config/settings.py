@@ -159,6 +159,8 @@ NOTIFICAR_SST_EMAIL = os.getenv("NOTIFICAR_SST_EMAIL", "")
 NOTIFICAR_VEHICULOS_EMAIL = os.getenv("NOTIFICAR_VEHICULOS_EMAIL", "")  # si no está en el Directorio: quien asigna los vehículos  # recibe las solicitudes de acompañamiento SST (HSE)
 NOTIFICAR_ADMINISTRATIVA_EMAIL = os.getenv("NOTIFICAR_ADMINISTRATIVA_EMAIL", "")  # recibe el cronograma consolidado de la semana
 # Fase de pruebas: lo que iba para un cliente llega a este correo (el personal JANOTEC recibe normal). Vacío = real.
+# «Actuar como» y el entorno PRUEBA: apagados en producción real (09/12/2026). PRUEBAS_HABILITADAS=True los vuelve a prender.
+PRUEBAS_HABILITADAS = env_bool("PRUEBAS_HABILITADAS", False)
 CORREO_CLIENTES_PRUEBA = os.getenv("CORREO_CLIENTES_PRUEBA", "").strip()
 CORREO_COMERCIAL_PRUEBA = os.getenv("CORREO_COMERCIAL_PRUEBA", "").strip()  # lo comercial y de bodega del cliente PRUEBA
 # Modo del correo: «real» (sale a quien corresponde), «clientes» (lo del cliente va a CORREO_CLIENTES_PRUEBA,

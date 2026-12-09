@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block titulo %}Borrar datos de prueba{% endblock %}
+{% block contenido %}
+<h1 class="h4 mb-2"><i class="bi bi-trash3"></i> Borrar los datos de prueba</h1>
+<p class="text-muted small mb-3">
+  Se borra solo lo marcado como prueba: usuarios <code>prueba.…</code>, el cliente <strong>PRUEBA</strong> (con sus
+  tickets, actas, visitas y propuestas) y los proveedores, productos, catálogo y equipos cuyo nombre empieza por
+  <strong>PRUEBA</strong>. Los datos reales no se tocan. Antes de borrar se guarda un respaldo completo de la base.
+</p>
+{% if error %}<div class="alert alert-danger">{{ error }} No se puede borrar hasta revisarlo.</div>{% endif %}
+<div class="card mb-3">
+  <div class="card-header fw-semibold">Esto es lo que se borraría ({{ total }} registro{{ total|pluralize }} en total)</div>
+  <div class="table-responsive">
+  <table class="table table-sm align-middle mb-0">
+    <thead><tr><th>Qué</th><th class="text-end">Registros</th><th>Incluye</th></tr></thead>
+    <tbody>
+    {% for nombre, n, detalle in resultado %}
+      <tr{% if not n %} class="text-muted"{% endif %}><td>{{ nombre }}</td><td class="text-end fw-semibold">{{ n }}</td>
+        <td class="small text-muted">{% for modelo, c in detalle.items %}{{ modelo }}: {{ c }}{% if not forloop.last %} · {% endif %}{% endfor %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+{% if total and not error %}
+<form method="post" class="card card-body border-danger" onsubmit="return confirm('¿Borrar definitivamente los datos de prueba?');">{% csrf_token %}
+  <label class="form-label fw-semibold" for="confirmacion">Para borrar, escriba <code>{{ confirmacion }}</code></label>
+  <div class="d-flex flex-wrap gap-2">
+    <input class="form-control" style="max-width:20rem" id="confirmacion" name="confirmacion" autocomplete="off" required>
+    <button class="btn btn-danger"><i class="bi bi-trash3"></i> Borrar definitivamente</button>
+  </div>
+</form>
+{% elif not error %}
+<div class="alert alert-success mb-0"><i class="bi bi-check2-circle"></i> No queda nada de prueba en la plataforma.</div>
+{% endif %}
+{% endblock %}

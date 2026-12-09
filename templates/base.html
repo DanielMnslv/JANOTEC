@@ -80,7 +80,8 @@
     </a>
     <ul class="dropdown-menu dropdown-menu-end">
       {% if user.empresa %}<li><span class="dropdown-item-text small text-muted">{{ user.empresa }}</span></li><li><hr class="dropdown-divider"></li>{% endif %}
-      {% if user.is_superuser or request.session.actuar_como_original %}<li><a class="dropdown-item" href="{% url 'probar_como' %}"><i class="bi bi-person-badge"></i> Actuar como otra área (prueba)</a></li>{% endif %}
+      {% if PRUEBAS_HABILITADAS and user.is_superuser or request.session.actuar_como_original %}<li><a class="dropdown-item" href="{% url 'probar_como' %}"><i class="bi bi-person-badge"></i> Actuar como otra área (prueba)</a></li>{% endif %}
+      {% if user.is_superuser %}<li><a class="dropdown-item" href="{% url 'borrar_pruebas' %}"><i class="bi bi-trash3"></i> Borrar datos de prueba</a></li>{% endif %}
       <li><a class="dropdown-item" href="{% url 'password_change' %}"><i class="bi bi-key"></i> Cambiar contraseña</a></li>
       <li><form method="post" action="{% url 'logout' %}" data-campo-salir>{% csrf_token %}<button class="dropdown-item"><i class="bi bi-box-arrow-right"></i> Salir</button></form></li>
     </ul>

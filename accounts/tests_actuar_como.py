@@ -31,7 +31,7 @@ def dia_habil(dias=2):
     return d
 
 
-@override_settings(MEDIA_ROOT=MEDIA_TMP, EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+@override_settings(PRUEBAS_HABILITADAS=True, MEDIA_ROOT=MEDIA_TMP, EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
                    CORREO_CLIENTES_PRUEBA="")
 class BaseActuar(TestCase):
     @classmethod

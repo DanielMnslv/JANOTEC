@@ -1,4 +1,5 @@
 """Datos que reciben todas las plantillas (nombre y lema de la marca)."""
+from django.conf import settings
 
 # Páginas del módulo administrativo (propuestas): para marcar activo su menú y no el de comercial
 MODULO_ADMINISTRATIVO = ("propuestas", "cotizador", "catalogo")
@@ -8,7 +9,8 @@ def empresa(request):
     """Datos de marca disponibles en todas las plantillas; para dirección, cuántas propuestas esperan su aprobación, y
     para financiera (y dirección), cuántas órdenes de compra están por pagar; si el usuario abre en «Mi día» y, para
     dirección, cuántas cosas esperan su firma («Por aprobar»), y el menú lateral según su rol (tickets/menu.py)."""
-    datos = {"MARCA": {"nombre": "JANOTEC", "lema": "Seguridad electrónica"}, "modulo_administrativo": MODULO_ADMINISTRATIVO}
+    datos = {"MARCA": {"nombre": "JANOTEC", "lema": "Seguridad electrónica"}, "modulo_administrativo": MODULO_ADMINISTRATIVO,
+             "PRUEBAS_HABILITADAS": settings.PRUEBAS_HABILITADAS}
     usuario = getattr(request, "user", None)
     if usuario is not None and usuario.is_authenticated and usuario.es_direccion:
         from comercial.models import Cotizacion

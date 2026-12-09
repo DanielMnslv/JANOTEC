@@ -3,10 +3,12 @@
 Ver ``accounts/prueba.py`` para las reglas. Aquí están las tres vistas (lista de áreas, entrar, volver) y el
 middleware que, mientras se actúa como otro, no deja guardar nada que no sea de PRUEBA.
 """
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
@@ -37,6 +39,8 @@ def probar_como(request):
     real = _real(request)
     if not real.is_superuser:
         raise PermissionDenied
+    if not settings.PRUEBAS_HABILITADAS and not prueba.original(request):
+        raise Http404("El entorno de prueba está apagado (PRUEBAS_HABILITADAS).")
     if request.method == "POST":
         from io import StringIO
 
@@ -56,6 +60,8 @@ def actuar(request, pk):
     real = _real(request)
     if not real.is_superuser:
         raise PermissionDenied
+    if not settings.PRUEBAS_HABILITADAS:
+        raise Http404("El entorno de prueba está apagado (PRUEBAS_HABILITADAS).")
     destino = get_object_or_404(Usuario, pk=pk, is_active=True)
     if not prueba.es_de_prueba(destino):
         raise PermissionDenied

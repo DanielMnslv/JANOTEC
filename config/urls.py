@@ -6,7 +6,7 @@ from django.contrib.staticfiles.views import serve as servir_estatico
 from django.http import FileResponse, Http404
 from django.urls import include, path, re_path
 
-from accounts import actuar
+from accounts import actuar, borrar_pruebas
 
 admin.site.site_header = "JANOTEC · Administración de la plataforma de tickets"
 admin.site.site_title = "JANOTEC Tickets"
@@ -26,6 +26,7 @@ urlpatterns = [
     path("campo-sw.js", campo_worker, name="campo_worker"),
     path("admin/", admin.site.urls),
     path("cuenta/ingresar/", auth_views.LoginView.as_view(redirect_authenticated_user=True), name="login"),
+    path("cuenta/borrar-pruebas/", borrar_pruebas.borrar_pruebas, name="borrar_pruebas"),
     path("cuenta/probar-como/", actuar.probar_como, name="probar_como"),
     path("cuenta/probar-como/<int:pk>/", actuar.actuar, name="actuar_como"),
     path("cuenta/volver/", actuar.volver, name="volver_a_mi_usuario"),
