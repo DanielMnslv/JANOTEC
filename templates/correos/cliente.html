@@ -18,7 +18,7 @@
   </td></tr>
   <tr><td style="padding:26px 24px 8px;">
     <h1 style="margin:0 0 6px;font-size:20px;color:#2f3036;">{{ titulo }}</h1>
-    {% if estado %}<div style="display:inline-block;background:#f2f7d9;color:#4b5a05;border:1px solid #d8e79a;border-radius:20px;font-size:12px;font-weight:bold;padding:3px 12px;">{{ estado }}</div>{% endif %}
+    {% if estado %}<div style="display:inline-block;{% if estado_urgente %}background:#fde8e7;color:#a3221b;border:1px solid #f3b5b1;{% else %}background:#f2f7d9;color:#4b5a05;border:1px solid #d8e79a;{% endif %}border-radius:20px;font-size:12px;font-weight:bold;padding:3px 12px;">{% if estado_urgente %}&#9888; {% endif %}{{ estado }}</div>{% endif %}
   </td></tr>
   <tr><td style="padding:12px 24px 4px;font-size:14px;line-height:1.6;">
     <p style="margin:0 0 12px;">{{ saludo }}</p>
@@ -69,6 +69,7 @@
     </td></tr></table>
     <p style="margin:0 0 16px;font-size:11px;color:#8a8b94;">Si el botón no funciona, copie este enlace en su navegador:<br><span style="word-break:break-all;">{{ boton_url }}</span></p>
     {% endif %}
+    {% if enlaces %}<p style="margin:0 0 16px;font-size:13px;">{% for texto, url in enlaces %}<a href="{{ url }}" style="color:#4e4f59;font-weight:bold;">{{ texto }} &rarr;</a>{% if not forloop.last %}&nbsp;&nbsp;·&nbsp;&nbsp;{% endif %}{% endfor %}</p>{% endif %}
     <p style="margin:18px 0 4px;">Cordialmente,</p>
     <p style="margin:0 0 20px;"><b>{{ firma }}</b><br><span style="color:#5f606b;font-size:13px;">JANOTEC S.A.S.</span></p>
   </td></tr>

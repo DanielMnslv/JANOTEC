@@ -488,11 +488,13 @@ def requerimiento_creado(ficha):
     )
     _enviar_con_ficha(
         f"[{t.radicado}] {'PRIORITARIO · ' if ficha.prioritaria else ''}Nuevo requerimiento comercial · {t.empresa}",
-        "\n".join([t.asunto, "", t.descripcion, f"Origen: {ficha.get_origen_display()} · Asesor: {ficha.comercial or '—'}",
-                   f"Contacto: {t.contacto_nombre} · {t.contacto_telefono} · {t.contacto_email}",
+        "\n".join([f"Se radicó un nuevo requerimiento comercial de {t.empresa}.", "", t.descripcion, "",
+                   f"Requerimiento: {t.asunto}",
+                   f"Origen: {ficha.get_origen_display()} · Asesor: {ficha.comercial or '—'}",
+                   f"Contacto: {' · '.join(x for x in (t.contacto_nombre, t.contacto_telefono, t.contacto_email) if x) or '—'}",
                    f"Primera visita que pidió el cliente: {ficha.visita_display}",
                    *_texto_prioridad(ficha),
-                   "", f"{settings.SITIO_URL.rstrip('/')}{ficha.get_absolute_url()}"]),
+                   "", f"Ver el requerimiento: {settings.SITIO_URL.rstrip('/')}{ficha.get_absolute_url()}"]),
         # Si es prioritario, administrativa también se entera desde ya para alistar la propuesta
         _correos_propuesta(ficha) if ficha.prioritaria else _correos_comerciales(ficha), ficha, interna=True,
     )

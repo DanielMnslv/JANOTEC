@@ -162,3 +162,33 @@ class SMTPServidorLocalTests(TestCase):
 
     def test_sin_nombre_valida_con_la_direccion_de_siempre(self):
         self.assertEqual(self._validado_con(EMAIL_CERTIFICADO_NOMBRE=""), "127.0.0.1")
+
+
+@override_settings(EMAIL_BACKEND="config.correo.JanotecBackend", EMAIL_BACKEND_REAL=LOCMEM, CORREO_MODO="real",
+                   DEFAULT_FROM_EMAIL="Plataforma JANOTEC <notificaciones@janotec.test>", CORREO_CLIENTES_PRUEBA="",
+                   CORREO_COPIA_OCULTA="d.jimenez@seguridadjano.com")
+class CopiaOcultaYDisenoTests(TestCase):
+    """09/12/2026: el administrador recibe copia oculta de todo; los avisos salen ordenados."""
+
+    def test_copia_oculta_a_todo_lo_que_sale(self):
+        send_mail("Visita", "x", None, ["cliente@empresa.co"])
+        self.assertEqual(mail.outbox[-1].to, ["cliente@empresa.co"])
+        self.assertEqual(mail.outbox[-1].bcc, ["d.jimenez@seguridadjano.com"])
+
+    def test_no_se_duplica_si_ya_es_destinatario(self):
+        send_mail("Visita", "x", None, ["d.jimenez@seguridadjano.com"])
+        self.assertEqual(mail.outbox[-1].bcc, [])
+
+    def test_aviso_ordenado(self):
+        from tickets.notificaciones import html_desde_texto
+        html = html_desde_texto(
+            "[JNT-2026-000001] PRIORITARIO · Nuevo requerimiento",
+            "Buen día,\n\nCordial saludo.\n\nMe permito solicitar:\n\n- Fecha de salida: 15/12/2026\n- Recorrido: MANARE\n\n"
+            "PRIORITARIO (el cliente lo necesita ya).\n\nhttps://app.janotec.app/comercial/1/\n"
+            "Otro: https://app.janotec.app/otro/")
+        self.assertIn(">&#9888; Prioritario<", html)
+        self.assertEqual(html.count("Cordial saludo"), 0)  # el saludo es «Buen día», sin repetir
+        self.assertIn(">Fecha de salida</td>", html)
+        self.assertIn("Abrir en la plataforma</a>", html)
+        self.assertIn("Otro &rarr;", html)
+        self.assertIn("PRIORITARIO (el cliente lo necesita ya).", html)

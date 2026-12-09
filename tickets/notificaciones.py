@@ -32,7 +32,10 @@ def correos_cliente(ticket):
 _DATO = re.compile(r"^([^:\n]{2,40}):\s+(\S.*)$")
 _URL = re.compile(r"https?://\S+$")
 _DESPEDIDA = re.compile(r"(?:^|\n)\s*(?:Cordialmente|Atentamente|Saludos)[,.]?\s*\n(.+)\Z", re.S | re.I)
-_SALUDO = re.compile(r"^(Señor(es|a)?\b|Cordial saludo|Buen(os|as) (días|tardes|noches)|Hola\b|Estimad[oa]s?\b).*$", re.I)
+_SALUDO = re.compile(r"^(Señor(es|a)?\b|Cordial saludo|Buen(os|as)? (día|días|tardes|noches)|Hola\b|Estimad[oa]s?\b).*$", re.I)
+_SOLO_SALUDO = re.compile(r"^(Cordial saludo|Buen(os|as)? (día|días|tardes|noches))[.,!]?$", re.I)
+_URGENTE = re.compile(r"^(PRIORITARIO|URGENTE|IMPORTANTE)\s*[·–—-]\s*", re.I)
+_VIÑETA = re.compile(r"^\s*[-•■*]\s+")
 
 
 def _firma_de_quien_actua():
@@ -48,12 +51,18 @@ def _firma_de_quien_actua():
 def html_desde_texto(asunto, cuerpo):
     """Los avisos internos se escriben en texto plano; aquí toman la misma presentación de los correos al cliente.
 
-    Bloques separados por línea en blanco: si todas sus líneas son «Etiqueta: valor» van a la tabla de datos,
-    el primer «Etiqueta: enlace» se vuelve el botón, y una línea final «— Área …» es la firma.
+    Bloques separados por línea en blanco: si todas sus líneas son «Etiqueta: valor» van a la tabla de datos
+    (también en viñetas «- Etiqueta: valor»), el primer enlace se vuelve el botón y los demás quedan como enlaces
+    debajo, un párrafo que empieza por PRIORITARIO / URGENTE / IMPORTANTE va resaltado, y una línea final
+    «— Área …» es la firma. 09/12/2026: sin saludos repetidos, viñetas ordenadas y título sin «PRIORITARIO ·».
     """
     radicado = (re.search(r"JNT-\d{4}-\d{6}", asunto) or [""])[0]
     titulo = re.sub(r"^(\[[^\]]*\]\s*)+", "", asunto).strip() or asunto
-    parrafos, datos, boton, firma = [], [], None, _firma_de_quien_actua()
+    estado, urgente = "", False
+    marca = _URGENTE.match(titulo)
+    if marca:
+        estado, urgente, titulo = marca[1].capitalize(), True, titulo[marca.end():].strip()
+    parrafos, datos, avisos, enlaces, boton, firma = [], [], [], [], None, _firma_de_quien_actua()
     saludo = "Cordial saludo."
     cuerpo = cuerpo.strip()
     # Si el texto ya trae su despedida («Cordialmente,» y debajo quien firma), esa es la firma.
@@ -64,28 +73,44 @@ def html_desde_texto(asunto, cuerpo):
     # Si empieza con su propio saludo («Señores …:», «Buenos días»), ese reemplaza al de siempre.
     primera, _, resto = cuerpo.partition("\n")
     if _SALUDO.match(primera.strip()):
-        saludo, cuerpo = primera.strip(), resto.strip()
+        saludo, cuerpo = primera.strip().rstrip(","), resto.strip()
+
+    def enlace(etiqueta, url):
+        nonlocal boton
+        if not boton:
+            boton = (etiqueta, url)
+        elif url != boton[1] and url not in (u for _e, u in enlaces):
+            enlaces.append((etiqueta, url))
+
     for bloque in re.split(r"\n\s*\n", cuerpo):
         lineas = [l for l in bloque.splitlines() if l.strip()]
         sueltas = []
         for linea in lineas:
-            texto = linea.strip()
+            texto = _VIÑETA.sub("", linea).strip()
+            vineta = texto != linea.strip()
             dato = _DATO.match(texto)
-            if dato and _URL.match(dato[2]) and not boton:
-                boton = (dato[1], dato[2])
-            elif dato and not texto.startswith(("-", "•", "■")):
+            if _SOLO_SALUDO.match(texto):
+                continue  # «Cordial saludo.» después del saludo: no se repite
+            if _URL.fullmatch(texto):
+                enlace("Abrir en la plataforma", texto)
+            elif dato and _URL.match(dato[2]):
+                enlace(dato[1], dato[2])
+            elif dato:
                 partes = [p for p in texto.split(" · ")]
                 pares = [_DATO.match(p) for p in partes]
                 datos += [(m[1], m[2]) for m in pares] if all(pares) else [(dato[1], dato[2])]
             elif texto.startswith("—") and linea is lineas[-1]:
                 firma = texto.lstrip("— ").strip()
+            elif texto.upper().startswith(("PRIORITARIO", "URGENTE", "IMPORTANTE")):
+                avisos.append(texto)
             else:
-                sueltas.append(linea.rstrip())
+                sueltas.append("• " + texto if vineta else linea.rstrip())
         if sueltas:
             parrafos.append("\n".join(sueltas))
     contexto = {"titulo": titulo, "saludo": saludo, "parrafos": parrafos, "datos": datos, "radicado": radicado,
                 "firma": firma, "boton_texto": boton[0] if boton else "", "boton_url": boton[1] if boton else "",
-                "resumen": (parrafos[0] if parrafos else titulo)[:140], "estrellas": [], "acciones": []}
+                "resumen": (parrafos[0] if parrafos else titulo)[:140], "estrellas": [], "acciones": [],
+                "estado": estado, "estado_urgente": urgente, "aviso": "\n".join(avisos), "enlaces": enlaces}
     return render_to_string("correos/cliente.html", contexto)
 
 

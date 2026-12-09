@@ -239,6 +239,17 @@ def con_diseno(mensaje):
     return mensaje
 
 
+def con_copia_oculta(mensaje):
+    """CORREO_COPIA_OCULTA (09/12/2026): quien administra la plataforma recibe copia oculta de todo lo que sale,
+    salvo si ya es destinatario. Los demás destinatarios no lo ven."""
+    copias = [c.strip() for c in settings.CORREO_COPIA_OCULTA.replace(";", ",").split(",") if c.strip()]
+    if not copias:
+        return mensaje
+    ya = {parseaddr(d)[1].lower() for d in list(mensaje.to or []) + list(mensaje.cc or []) + list(mensaje.bcc or [])}
+    mensaje.bcc = list(mensaje.bcc or []) + [c for c in copias if c.lower() not in ya]
+    return mensaje
+
+
 class JanotecBackend(RedirigirClientesBackend):
     """El que usa la plataforma: firma cada correo con quien actúa y aplica el modo del .env (CORREO_MODO).
 
@@ -253,6 +264,7 @@ class JanotecBackend(RedirigirClientesBackend):
         modo = settings.CORREO_MODO
         if modo == "todo":
             return self.real.send_messages(todo_a_pruebas(mensajes))
+        mensajes = [con_copia_oculta(m) for m in mensajes]
         if modo == "clientes" and settings.CORREO_CLIENTES_PRUEBA:
             return super().send_messages(mensajes)
         return self.real.send_messages(mensajes)

@@ -162,6 +162,8 @@ NOTIFICAR_ADMINISTRATIVA_EMAIL = os.getenv("NOTIFICAR_ADMINISTRATIVA_EMAIL", "")
 # «Actuar como» y el entorno PRUEBA: apagados en producción real (09/12/2026). PRUEBAS_HABILITADAS=True los vuelve a prender.
 PRUEBAS_HABILITADAS = env_bool("PRUEBAS_HABILITADAS", False)
 CORREO_CLIENTES_PRUEBA = os.getenv("CORREO_CLIENTES_PRUEBA", "").strip()
+# Copia oculta de TODO correo que sale (p. ej. el administrador); separados por coma. Vacío: sin copia.
+CORREO_COPIA_OCULTA = os.getenv("CORREO_COPIA_OCULTA", "").strip()
 CORREO_COMERCIAL_PRUEBA = os.getenv("CORREO_COMERCIAL_PRUEBA", "").strip()  # lo comercial y de bodega del cliente PRUEBA
 # Modo del correo: «real» (sale a quien corresponde), «clientes» (lo del cliente va a CORREO_CLIENTES_PRUEBA,
 # el personal recibe normal) o «todo» (nada sale a nadie más que a CORREO_CLIENTES_PRUEBA, puede ser una lista).
