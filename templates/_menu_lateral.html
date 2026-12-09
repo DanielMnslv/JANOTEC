@@ -1,14 +1,6 @@
 {% with u=request.resolver_match.url_name %}
-{# Menú lateral según el rol (tickets/menu.py): lo que la persona trabaja va desplegado y lo demás a lo que tiene #}
-{# permiso queda dentro de «Más áreas». Cada grupo se abre o se cierra con un toque y se recuerda (base.html). #}
-{% if tiene_mi_dia %}<li class="nav-item"><a class="nav-link mi-dia {% if u == 'mi_dia' %}active{% endif %}" href="{% url 'mi_dia' %}"><i class="bi {% if user.es_direccion and not user.is_superuser %}bi-patch-check{% else %}bi-sun{% endif %}"></i> {% if user.es_direccion and not user.is_superuser %}Por aprobar{% else %}Mi día{% endif %}{% if por_aprobar_total %} <span class="badge text-bg-warning ms-auto" title="Esperan la firma de dirección">{{ por_aprobar_total }}</span>{% endif %}</a></li>{% endif %}
+{# Menú lateral según el rol (tickets/menu.py): cada persona ve solo las áreas que trabaja; el administrador las ve todas. #}
+{# Una sola área abierta a la vez; la que la persona abrió por última vez se recuerda (base.html). #}
+{% if tiene_mi_dia %}<li class="nav-item"><a class="nav-link mi-dia {% if u == 'mi_dia' %}active{% endif %}" href="{% url 'mi_dia' %}" title="{% if user.es_direccion and not user.is_superuser %}Por aprobar{% else %}Mi día{% endif %}"><i class="bi {% if user.es_direccion and not user.is_superuser %}bi-patch-check{% else %}bi-sun{% endif %}" aria-hidden="true"></i><span class="menu-texto">{% if user.es_direccion and not user.is_superuser %}Por aprobar{% else %}Mi día{% endif %}</span>{% if por_aprobar_total %} <span class="badge text-bg-warning ms-auto" title="Esperan la firma de dirección">{{ por_aprobar_total }}</span>{% endif %}</a></li>{% endif %}
 {% for g in menu.propios %}{% include "_menu_grupo.html" %}{% endfor %}
-{% if menu.otros %}
-<li class="menu-mas">
-  <details class="menu-desplegable" data-clave="mas"{% if menu.otros_activo %} open data-activo{% endif %}>
-    <summary class="menu-mas-titulo"><i class="bi bi-grid"></i> Más áreas <span class="small fw-normal opacity-75">({{ menu.otros|length }})</span><i class="bi bi-chevron-down ms-auto flecha-menu"></i></summary>
-    <ul class="nav flex-column">{% for g in menu.otros %}{% include "_menu_grupo.html" with plegar=True %}{% endfor %}</ul>
-  </details>
-</li>
-{% endif %}
 {% endwith %}

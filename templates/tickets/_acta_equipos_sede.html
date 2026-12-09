@@ -14,6 +14,17 @@
              data-id="{{ e.pk }}" data-tipo="{{ e.tipo }}" data-marca="{{ e.marca }}" data-modelo="{{ e.modelo }}" data-serial="{{ e.serial }}"
              data-placa="{{ e.placa }}" data-ubicacion="{{ e.ubicacion }}" data-propiedad="{% if e.de_janotec %}janotec{% else %}cliente{% endif %}">
       <label class="form-check-label" for="equipo-sede-{{ e.pk }}">{{ e.tipo }}{% if e.marca or e.modelo %} · {{ e.marca }} {{ e.modelo }}{% endif %}{% if e.serial %} · <span class="radicado">{{ e.serial }}</span>{% endif %} <span class="text-muted-jn">· {{ e.ubicacion }}</span>{% if e.estado != "operativo" %} <span class="badge text-bg-warning">{{ e.get_estado_display }}</span>{% endif %}</label>
+      {% if e.visitas_previas %}
+      <details class="mt-1 mb-2">
+        <summary>Últimos registros de este equipo</summary>
+        <ul class="ps-3 mb-1">
+          {% for registro in e.visitas_previas %}
+          <li><a href="{{ registro.acta.get_absolute_url }}" target="_blank" rel="noopener">Acta {{ registro.acta.numero }}</a> · {{ registro.acta.fecha|date:"d/m/Y" }} · {{ registro.get_clase_display }}{% if registro.trabajo %} · {{ registro.get_trabajo_display }}{% endif %}
+            {% if registro.observaciones %}<div>{{ registro.observaciones|truncatechars:300 }}</div>{% endif %}</li>
+          {% endfor %}
+        </ul>
+      </details>
+      {% endif %}
     </div>{% endfor %}
   {% endfor %}
   </div>

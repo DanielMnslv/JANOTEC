@@ -14,7 +14,7 @@ Junta lo que ya está ligado al cliente en la plataforma:
 from collections import OrderedDict
 from decimal import Decimal
 
-from django.db.models import Sum
+from django.db.models import Prefetch, Sum
 
 from .models import ActaSoporte, EquipoActa, MaterialPropuestaActa, Ticket
 
@@ -26,13 +26,19 @@ def _de_sede(qs, sede, campo_sede="sede"):
     return qs
 
 
-def resumen(empresa, sede=None, excluir_ticket=None, limite=8):
+def resumen(empresa, sede=None, excluir_ticket=None, limite=8, *, actas_previas=None):
     """Todo lo del cliente en esa sede (o en todas, sin sede). Diccionario listo para la plantilla."""
     from inventario.models import Activo, Lugar, MovimientoInsumo
 
-    actas = _de_sede(ActaSoporte.objects.filter(empresa=empresa), sede).select_related("ticket").order_by("-fecha")
-    if excluir_ticket is not None:
+    origen_actas = ActaSoporte.objects.all() if actas_previas is None else actas_previas
+    actas = _de_sede(origen_actas.filter(empresa=empresa), sede).select_related("ticket").order_by("-fecha", "-pk")
+    if excluir_ticket is not None and actas_previas is None:
         actas = actas.exclude(ticket=excluir_ticket)
+    if actas_previas is not None:
+        actas = actas.prefetch_related(Prefetch(
+            "equipos", queryset=EquipoActa.objects.filter(clase=EquipoActa.Clase.REQUERIDO)
+            .exclude(equipo="").order_by("pk")[:5], to_attr="requeridos_en_visita",
+        ))
     actas = list(actas[:limite])
 
     instalados = OrderedDict()
@@ -78,6 +84,7 @@ def resumen(empresa, sede=None, excluir_ticket=None, limite=8):
 
     return {
         "empresa": empresa, "sede": sede, "actas": actas, "instalados": list(instalados.values()),
+        "detalle_visitas": actas_previas is not None,
         "material": list(material), "registrados": list(registrados.values())[:40],
         "de_propuestas": list(de_propuestas.values()), "tickets": tickets,
         "vacio": not (actas or instalados or material or registrados or de_propuestas or tickets),

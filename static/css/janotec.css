@@ -543,3 +543,57 @@ textarea.con-redaccion { border-bottom-left-radius: 0; border-bottom-right-radiu
   .redaccion-acciones { width: 100%; }
   .redaccion-accion { flex: 1 1 0; }
 }
+
+
+/* Menú lateral más limpio (09/12/2026): íconos en lugar de números, más aire y menos peso visual, al estilo de la intranet */
+.menu-lateral .menu-seccion + .menu-seccion { margin-top: .35rem; }
+.menu-lateral .menu-grupo { font-size: .66rem; letter-spacing: .1em; color: rgba(255,255,255,.45); padding: 1.1rem .75rem .45rem; }
+.menu-lateral .nav-link { gap: .75rem; padding: .5rem .75rem; margin: 1px 0; font-size: .9rem; font-weight: 500; color: rgba(255,255,255,.78); border-left: 0; }
+.menu-lateral .nav-link i { font-size: 1.1rem; width: 1.25rem; flex: 0 0 1.25rem; opacity: .75; }
+.menu-lateral .nav-link:hover i { opacity: 1; }
+.menu-lateral .nav-link .menu-texto { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu-lateral .nav-link.active { background: rgba(172,200,18,.15); box-shadow: inset 3px 0 0 var(--jn-verde); font-weight: 600; }
+.menu-lateral .nav-link .badge { margin-left: auto; min-width: 1.4rem; padding: .22em .5em; border-radius: 999px; font-weight: 600; }
+.menu-lateral .menu-desplegable > .nav { padding-bottom: .2rem; }
+
+/* Ícono del área: solo se ve en el menú compacto (09/12/2026) */
+.menu-lateral .menu-grupo-icono { display: none; }
+
+/* Pie del menú con el botón para contraerlo */
+.barra-pie { display: flex; align-items: center; gap: .5rem; }
+.btn-compactar { align-items: center; gap: .6rem; background: none; border: 0; color: rgba(255,255,255,.6); padding: .35rem .5rem; border-radius: .4rem; font-size: .8rem; }
+.btn-compactar:hover { background: rgba(255,255,255,.08); color: #fff; }
+.btn-compactar i { font-size: 1rem; transition: transform .2s; }
+.barra-pie .pie-texto { margin-left: auto; }
+
+/* Pestañas de las etapas (tickets/menu.py): reemplazan las opciones numeradas del menú */
+.pestanas-area { display: flex; gap: .35rem; overflow-x: auto; margin: -.25rem 0 1.25rem; padding-bottom: .1rem; border-bottom: 1px solid var(--jn-border, #dee2e6); scrollbar-width: thin; }
+.pestanas-area .pestana { display: inline-flex; align-items: center; gap: .4rem; white-space: nowrap; padding: .55rem .85rem; color: #5b5d66; text-decoration: none; font-size: .9rem; font-weight: 500; border-bottom: 3px solid transparent; margin-bottom: -1px; border-radius: .4rem .4rem 0 0; }
+.pestanas-area .pestana:hover { color: #2f3033; background: rgba(0,0,0,.03); }
+.pestanas-area .pestana.activa { color: #2f3033; font-weight: 700; border-bottom-color: var(--jn-verde); }
+.pestanas-area .pestana i { opacity: .75; }
+.pestanas-area .pestana.activa i { color: var(--jn-verde); opacity: 1; }
+.pestanas-area .badge { font-size: .7rem; border-radius: 999px; }
+
+/* Menú compacto: solo íconos, en pantalla grande. El nombre sale al pasar el mouse (title) */
+@media (min-width: 992px) {
+  html.menu-compacto { --jn-lateral: 72px; }
+  html.menu-compacto .barra-marca { justify-content: center; padding: 1rem .5rem .9rem; }
+  html.menu-compacto .barra-marca .marca-sub { display: none; }
+  html.menu-compacto .barra-marca .logo-nav { width: 34px; height: 34px; object-fit: cover; object-position: left center; }
+  html.menu-compacto .barra-menu { padding: .5rem .45rem 1rem; }
+  html.menu-compacto .menu-lateral .menu-texto,
+  html.menu-compacto .menu-lateral .menu-grupo-texto,
+  html.menu-compacto .menu-lateral .flecha-menu,
+  html.menu-compacto .barra-pie .pie-texto,
+  html.menu-compacto .btn-compactar .menu-texto { display: none; }
+  html.menu-compacto .menu-lateral .menu-grupo { justify-content: center; padding: .55rem 0; margin-top: .4rem; border-top: 1px solid rgba(255,255,255,.1); border-radius: .5rem; color: rgba(255,255,255,.55); }
+  html.menu-compacto .menu-lateral .menu-grupo:hover { background: rgba(255,255,255,.07); }
+  html.menu-compacto .menu-lateral .menu-desplegable[open] > .menu-grupo { color: var(--jn-verde); }
+  html.menu-compacto .menu-lateral .menu-grupo-icono { display: inline-block; font-size: 1.05rem; }
+  html.menu-compacto .menu-lateral .nav-link { justify-content: center; padding: .6rem 0; position: relative; }
+  html.menu-compacto .menu-lateral .nav-link i { margin: 0; }
+  html.menu-compacto .menu-lateral .nav-link .badge { position: absolute; top: 2px; right: 4px; min-width: 0; padding: .15em .4em; font-size: .6rem; }
+  html.menu-compacto .barra-pie { justify-content: center; padding: .6rem .3rem; }
+  html.menu-compacto .btn-compactar i { transform: rotate(180deg); }
+}

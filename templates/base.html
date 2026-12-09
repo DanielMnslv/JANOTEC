@@ -12,8 +12,10 @@
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800&family=Carlito:wght@400;700&display=swap" rel="stylesheet">
   <link href="{% static 'vendor/bootstrap/bootstrap.min.css' %}" rel="stylesheet">
   <link href="{% static 'vendor/bootstrap-icons/bootstrap-icons.min.css' %}" rel="stylesheet">
-  <link href="{% static 'css/janotec.css' %}?v=20261127" rel="stylesheet">
+  <link href="{% static 'css/janotec.css' %}?v=20261209b" rel="stylesheet">
   {% if user.is_authenticated and user.es_personal %}<link rel="manifest" href="{% static 'campo.webmanifest' %}">{% endif %}
+  {# Menú compacto (solo íconos) en pantalla grande: se aplica antes de pintar para que no parpadee #}
+  <script>try { if (localStorage.getItem('menu:compacto') === '1') document.documentElement.classList.add('menu-compacto'); } catch (e) { /* sin almacenamiento */ }</script>
   {% block head %}{% endblock %}
 </head>
 <body{% if user.is_authenticated %} data-usuario="{{ user.pk }}"{% endif %}{% if request.session.actuar_como_original %} data-campo-prueba{% endif %}>
@@ -29,16 +31,37 @@
     <button type="button" class="btn-close btn-close-white d-lg-none ms-auto" data-bs-dismiss="offcanvas" data-bs-target="#menuLateral" aria-label="Cerrar menú"></button>
   </div>
   <nav class="barra-menu"><ul class="nav flex-column menu-lateral">{% include "_menu_lateral.html" %}</ul></nav>
-  <script>/* Cada persona abre o cierra los grupos del menú y se recuerda en este navegador; el de la página abierta va siempre abierto */
+  <script>/* Una sola área abierta a la vez: al abrir una se cierran las demás. Va abierta la de la página actual; si la
+     página no es de ninguna, la última que la persona abrió en este navegador. */
   (function () {
-    document.querySelectorAll('.menu-lateral details[data-clave]').forEach(function (d) {
-      const clave = 'menu:' + d.dataset.clave;
-      try { const v = localStorage.getItem(clave); if (v !== null && !d.hasAttribute('data-activo')) d.open = v === '1'; } catch (e) { /* sin almacenamiento */ }
-      d.addEventListener('toggle', function () { try { localStorage.setItem(clave, d.open ? '1' : '0'); } catch (e) { /* nada */ } });
+    const grupos = Array.from(document.querySelectorAll('.menu-lateral details[data-clave]'));
+    if (!grupos.some(function (d) { return d.hasAttribute('data-activo'); })) {
+      let ultima = null;
+      try { ultima = localStorage.getItem('menu:abierta'); } catch (e) { /* sin almacenamiento */ }
+      const elegida = grupos.find(function (d) { return d.dataset.clave === ultima; });
+      if (elegida) grupos.forEach(function (d) { d.open = d === elegida; });
+    }
+    grupos.forEach(function (d) {
+      d.addEventListener('toggle', function () {
+        if (!d.open) return;
+        grupos.forEach(function (o) { if (o !== d) o.open = false; });
+        try { localStorage.setItem('menu:abierta', d.dataset.clave); } catch (e) { /* nada */ }
+      });
+    });
+    document.addEventListener('click', function (ev) {  /* el botón está debajo de este script */
+      const boton = ev.target.closest('#btnMenuCompacto');
+      if (!boton) return;
+      const compacto = document.documentElement.classList.toggle('menu-compacto');
+      boton.setAttribute('aria-pressed', compacto ? 'true' : 'false');
+      boton.title = compacto ? 'Expandir menú' : 'Contraer menú';
+      try { localStorage.setItem('menu:compacto', compacto ? '1' : '0'); } catch (e) { /* nada */ }
     });
   })();
   </script>
-  <div class="barra-pie">Jano Tec S.A.S.</div>
+  <div class="barra-pie">
+    <button type="button" class="btn-compactar d-none d-lg-flex" id="btnMenuCompacto" title="Contraer menú" aria-pressed="false"><i class="bi bi-chevron-double-left" aria-hidden="true"></i><span class="menu-texto">Contraer menú</span></button>
+    <span class="pie-texto">Jano Tec S.A.S.</span>
+  </div>
 </aside>
 
 <div class="app-principal">
@@ -73,6 +96,11 @@
 </div>
 {% endif %}
 <main class="container-xl py-4">
+  {% if menu.pestanas %}{# Etapas de la opción abierta del menú (tickets/menu.py), como pestañas #}
+  <nav class="pestanas-area no-imprimir" aria-label="Etapas">
+    {% for p in menu.pestanas %}<a class="pestana{% if p.activo %} activa{% endif %}" href="{{ p.url }}"{% if p.activo %} aria-current="page"{% endif %}{% if p.contador_ayuda %} title="{{ p.contador_ayuda }}"{% endif %}><i class="bi {{ p.icono }}" aria-hidden="true"></i>{{ p.nombre }}{% if p.contador %}<span class="badge text-bg-{{ p.contador_clase }}">{{ p.contador }}</span>{% endif %}</a>{% endfor %}
+  </nav>
+  {% endif %}
   {% if user.is_authenticated and user.es_personal %}<div data-campo-envios role="status" hidden></div>{% endif %}
   {% for m in messages %}
     <div class="alert alert-{% if m.level_tag == 'error' %}danger{% else %}{{ m.level_tag }}{% endif %} alert-dismissible fade show" role="alert"{% if 'acta-guardada' in m.extra_tags %} data-acta-guardada{% endif %}>

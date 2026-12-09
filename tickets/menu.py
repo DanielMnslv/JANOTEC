@@ -9,6 +9,13 @@ Yuri o Sindy ven bodega y administrativa sin todo lo demás encima.
   (el superusuario sin área, el programador, lo tiene todo desplegado).
 - Cada grupo se abre o se cierra con un toque y el navegador recuerda cómo lo dejó la persona (base.html).
 - El grupo de la página abierta siempre se muestra desplegado.
+- Íconos (09/12/2026): cada opción lleva su ícono en vez del número del paso (el orden de los pasos se conserva
+  y el número queda como ayuda al pasar el mouse). «Clientes y sedes» pasó al área administrativa.
+- Solo su área (09/12/2026): cada persona ve únicamente las áreas que trabaja (ya no hay «Más áreas»); solo el
+  superusuario sin área (el administrador) ve todas. Los permisos no cambian: se oculta del menú, no se bloquea.
+- Pestañas (09/12/2026): las etapas de una misma bandeja van en una sola opción del menú y se recorren con
+  pestañas arriba de la página (base.html), para que el menú quede corto.
+- Una sola área abierta a la vez y menú compacto de íconos (base.html).
 - Paso a paso (18/11/2026): en cada área, las opciones van en el orden en que se hace el trabajo y llevan su número
   (recepcionar → asignar → programar…); las herramientas de apoyo quedan debajo, sin número.
 """
@@ -43,6 +50,14 @@ class Enlace:
     contador_clase: str = "warning"
     contador_ayuda: str = ""
     paso: int = 0  # su número en el paso a paso del área (0 = herramienta de apoyo, sin número)
+    pestanas: list = field(default_factory=list)  # etapas que se muestran como pestañas arriba de la página
+    ver_pestanas: bool = True  # False en páginas de detalle: la opción queda marcada pero sin la barra de pestañas
+
+
+# Ícono de cada área: se ve en el menú compacto, en lugar del título
+ICONOS_AREA = {"tecnica": "bi-tools", "comercial": "bi-briefcase", "administrativa": "bi-building-gear",
+               "bodega": "bi-box-seam", "financiera": "bi-cash-coin", "gestion": "bi-speedometer2",
+               "central": "bi-headset", "cliente": "bi-person"}
 
 
 @dataclass
@@ -53,6 +68,10 @@ class Grupo:
     area: str
     enlaces: list = field(default_factory=list)
     abierto: bool = True
+
+    @property
+    def icono(self):
+        return ICONOS_AREA.get(self.area, "bi-grid")
 
     @property
     def activo(self):
@@ -107,6 +126,10 @@ def _grupos(request, datos):
 
     E = Ticket.Estado
     usuario = request.user
+    areas = areas_propias(usuario)
+
+    def es_propia(area):
+        return areas is None or area in areas
     coincidencia = getattr(request, "resolver_match", None)
     u = coincidencia.url_name if coincidencia else ""
     ns = coincidencia.namespace if coincidencia else ""
@@ -126,6 +149,16 @@ def _grupos(request, datos):
         for n, e in enumerate(lista, start=1):
             e.paso = n
         return lista
+
+    def con_pestanas(nombre, url, icono, activo, pestanas, ver=True):
+        """Una opción del menú que agrupa varias etapas; sus pestañas salen arriba de la página.
+        El número suma lo que está por gestionar (rojo si alguna etapa urgente tiene algo)."""
+        pestanas = [p for p in pestanas if p]
+        pendientes = [p for p in pestanas if p.contador and p.contador_clase in ("danger", "warning")]
+        clase = "danger" if any(p.contador_clase == "danger" for p in pendientes) else "warning"
+        return Enlace(nombre, url, icono, activo or any(p.activo for p in pestanas),
+                      sum(p.contador for p in pendientes), clase, "Por gestionar (vea las pestañas)",
+                      pestanas=pestanas, ver_pestanas=ver)
 
     def en_panel(estado, asignado=""):
         """¿La bandeja técnica abierta es esta vista? (sin filtros = la vista por defecto de cada quien)."""
@@ -152,28 +185,34 @@ def _grupos(request, datos):
         bandeja = reverse("comercial:bandeja")
         vista = get.get("vista", "comercial") if (ns == "comercial" and u == "bandeja") else None
         etapas = ("gestion", "levantamiento", "administrativa", "enviada", "aprobada")
-        return [*pasos(
-            usuario.gestiona_requerimientos and Enlace("Nuevo requerimiento", reverse("comercial:nuevo"), "bi-plus-circle",
-                                                       ns == "comercial" and u == "nuevo"),
+        etapas_bandeja = pasos(
             Enlace("Gestión comercial", bandeja + "?vista=gestion", "bi-telephone", vista == "gestion"),
             Enlace("Levantamiento técnico", bandeja + "?vista=levantamiento", "bi-rulers", vista == "levantamiento"),
             Enlace("Propuesta en elaboración", bandeja + "?vista=administrativa", "bi-calculator", vista == "administrativa"),
             Enlace("Seguimiento a enviadas", bandeja + "?vista=enviada", "bi-send", vista == "enviada"),
-            Enlace("Aprobadas", bandeja + "?vista=aprobada", "bi-check2-circle", vista == "aprobada")),
-            Enlace("Todos los requerimientos", bandeja, "bi-briefcase",
-                   ns == "comercial" and u not in (*MODULO_ADMINISTRATIVO, "nuevo") and vista not in etapas),
+            Enlace("Aprobadas", bandeja + "?vista=aprobada", "bi-check2-circle", vista == "aprobada"),
+            Enlace("Todos", bandeja, "bi-briefcase", vista is not None and vista not in etapas))
+        return [
+            usuario.gestiona_requerimientos and Enlace("Nuevo requerimiento", reverse("comercial:nuevo"), "bi-plus-circle",
+                                                       ns == "comercial" and u == "nuevo"),
+            con_pestanas("Requerimientos", bandeja, "bi-briefcase",
+                         ns == "comercial" and u not in (*MODULO_ADMINISTRATIVO, "nuevo"), etapas_bandeja,
+                         ver=ns == "comercial" and u == "bandeja"),
             oportunidades]
 
     def administrativa_pasos():
         """Administrativa: armar la propuesta → precios → aprobación de dirección → correcciones → enviadas."""
         propuestas = reverse("comercial:propuestas")
-        return pasos(
-            Enlace("Propuestas por armar", propuestas + "#por-armar", "bi-calculator", u in ("propuestas", "cotizador")),
-            Enlace("Catálogo de precios", reverse("comercial:catalogo"), "bi-tags", ns == "comercial" and u == "catalogo"),
+        etapas_propuesta = pasos(
+            Enlace("Por armar", propuestas + "#por-armar", "bi-calculator"),
             Enlace("Por aprobar (dirección)", propuestas + "#por-aprobar", "bi-patch-check", False,
                    datos.get("propuestas_por_aprobar", 0), "warning", "Propuestas esperando su aprobación"),
             Enlace("Devueltas y cambios del cliente", propuestas + "#devueltas", "bi-arrow-counterclockwise"),
             Enlace("Enviadas al cliente", propuestas + "#enviadas", "bi-send"))
+        return [
+            con_pestanas("Propuestas", propuestas, "bi-file-earmark-text", u in ("propuestas", "cotizador"),
+                         etapas_propuesta, ver=u == "propuestas"),
+            Enlace("Catálogo de precios", reverse("comercial:catalogo"), "bi-tags", ns == "comercial" and u == "catalogo")]
 
     def bodega_pasos():
         """Bodega: ticket en bodega → validar la lista → comprar → recibir → entregar al técnico → cuadre y devoluciones."""
@@ -189,6 +228,7 @@ def _grupos(request, datos):
             Enlace("Devoluciones y cuadre", reverse("inventario:panel") + "?ver=tecnicos", "bi-box-arrow-in-left",
                    ns == "inventario" and u == "panel" and get.get("ver") == "tecnicos"))
 
+    clientes = None  # «Clientes y sedes» se ubica al final (va en el área administrativa)
     if usuario.es_personal:
         if usuario.ve_inventario and not usuario.gestiona_inventario:
             material = Enlace("Mi material", reverse("inventario:mi_material"), "bi-boxes", ns == "inventario")
@@ -206,32 +246,39 @@ def _grupos(request, datos):
             # El paso a paso del ticket (tickets/pasos.py): recepcionar → asignar → programar → visita y acta → informe → cierre
             c = _conteo_tecnica(usuario)
             n = lambda *estados: sum(c.get(x, 0) for x in estados)  # noqa: E731
-            tecnica = [*pasos(
+            # Las etapas de la bandeja van como pestañas arriba del panel; en el menú queda una sola opción
+            etapas = [*pasos(
                 Enlace("Recepcionar", panel + "?estado=generado", "bi-inbox", en_panel("generado"), n(E.GENERADO),
                        "danger", "Tickets por recepcionar"),
                 Enlace("Asignar técnico", panel + "?estado=abiertos&asignado=sin", "bi-person-plus",
                        en_panel("abiertos", "sin"), c["sin_tecnico"], "warning", "Tickets abiertos sin técnico"),
                 Enlace("Programar visita", panel + "?estado=por_programar", "bi-calendar-plus", en_panel("por_programar"),
                        n(*Ticket.ESTADOS_PROGRAMABLES), "warning", "Tickets por programar"),
-                cronograma,
                 Enlace("Visitas por atender", panel + "?estado=por_atender", "bi-geo-alt", en_panel("por_atender"),
                        n(E.EN_CRONOGRAMA, E.AUTORIZADO), "secondary", "Programados que el técnico aún no atiende"),
-                actas,
                 Enlace("Informe", panel + "?estado=visita_ejecutada", "bi-file-earmark-text", en_panel("visita_ejecutada"),
                        n(E.VISITA_EJECUTADA), "warning", "Visitas ejecutadas por informar"),
                 Enlace("Confirmar y cerrar", panel + "?estado=informe", "bi-check2-square", en_panel("informe"),
                        n(E.INFORME), "secondary", "Esperando la confirmación del cliente")),
                 Enlace("Todos los pendientes", panel + "?estado=abiertos", "bi-kanban", en_panel("abiertos")),
-                clientes, material]
+                Enlace("Cerrados", panel + "?estado=cerrado", "bi-archive", en_panel("cerrado")),
+                Enlace("Todos", panel + "?estado=", "bi-list-ul", en_panel(""))]
+            tecnica = [con_pestanas("Bandeja de tickets", panel, "bi-inboxes", u == "panel" and not ns, etapas),
+                       cronograma, actas, material]
         else:
             # El técnico: sus visitas → cronograma → acta → informe; luego sus horas y su material
-            tecnica = [*pasos(
-                Enlace("Mis visitas por atender", panel, "bi-geo-alt", en_panel("por_atender")),
-                cronograma, actas,
+            c = _conteo_tecnica(usuario)
+            n = lambda *estados: sum(c.get(x, 0) for x in estados)  # noqa: E731
+            etapas = [*pasos(
+                Enlace("Mis visitas por atender", panel, "bi-geo-alt", en_panel("por_atender"),
+                       n(E.EN_CRONOGRAMA, E.AUTORIZADO), "warning", "Visitas programadas por atender"),
                 Enlace("Informes pendientes", panel + "?estado=visita_ejecutada", "bi-file-earmark-text",
-                       en_panel("visita_ejecutada"))),
-                clientes, not usuario.gestiona_horas_extras and horas, material,
-                Enlace("Todos mis tickets", panel + "?estado=", "bi-kanban", en_panel(""))]
+                       en_panel("visita_ejecutada"), n(E.VISITA_EJECUTADA), "warning", "Visitas ejecutadas por informar")),
+                Enlace("Pendientes", panel + "?estado=abiertos", "bi-kanban", en_panel("abiertos")),
+                Enlace("Cerrados", panel + "?estado=cerrado", "bi-archive", en_panel("cerrado")),
+                Enlace("Todos mis tickets", panel + "?estado=", "bi-list-ul", en_panel(""))]
+            tecnica = [con_pestanas("Mis tickets", panel, "bi-geo-alt", u == "panel" and not ns, etapas),
+                       cronograma, actas, not usuario.gestiona_horas_extras and horas, material]
         grupo("tecnica", "Área técnica", "tecnica", *tecnica)
         if usuario.ve_comercial:
             grupo("comercial", "Comercial", "comercial", *comercial_pasos())
@@ -272,7 +319,7 @@ def _grupos(request, datos):
     elif usuario.es_administrativo:
         grupo("administrativa", "Área administrativa", "administrativa", *administrativa_pasos(), asignados)
     elif usuario.es_financiera:
-        grupo("financiera", "Área financiera", "financiera", *pasos(financiera), descargables)
+        grupo("financiera", "Área financiera", "financiera", *pasos(financiera))  # solo pagos y viáticos
     elif usuario.es_central:
         grupo("central", "Central de atención", "central",
               *pasos(Enlace("Registrar solicitud", reverse("nuevo_ticket"), "bi-plus-circle", u == "nuevo_ticket"),
@@ -284,31 +331,54 @@ def _grupos(request, datos):
                      Enlace("Mis solicitudes", reverse("mis_tickets"), "bi-list-check", u == "mis_tickets"),
                      Enlace("Historial de servicio", reverse("actas_lista"), "bi-clock-history",
                             u in ("actas_lista", "acta_detalle"))))
-    if usuario.gestiona_horas_extras:
-        administrativa = next((g for g in grupos if g.clave == "administrativa"), None)
-        if administrativa:
-            administrativa.enlaces.append(horas)
+    def buscar(clave):
+        return next((g for g in grupos if g.clave == clave), None)
+
+    def poner(enlace, clave, titulo, al_inicio=False):
+        existente = buscar(clave)
+        if existente:
+            existente.enlaces.insert(0, enlace) if al_inicio else existente.enlaces.append(enlace)
         else:
-            grupo("administrativa", "Área administrativa", "administrativa", horas)
-    for clave, titulo, acceso in (
-        ("administrativa", "Área administrativa", usuario.es_administrativo or usuario.es_supervisor),
-        ("financiera", "Área financiera", usuario.ve_financiera),
-    ):
-        if acceso:
-            existente = next((g for g in grupos if g.clave == clave), None)
-            if existente:
-                existente.enlaces.append(viaticos)
-            else:
-                grupo(clave, titulo, clave, viaticos)
+            grupo(clave, titulo, clave, enlace)
+
+    # 09/12/2026: «Clientes y sedes», horas extras y viáticos son del área administrativa. Como cada persona ya solo
+    # ve sus áreas, quien los usa sin tener esa área (el coordinador técnico) los ve dentro de lo suyo.
+    administrativa_propia = es_propia("administrativa")
+    if clientes:
+        if administrativa_propia:
+            poner(clientes, "administrativa", "Área administrativa", al_inicio=True)
+        else:
+            poner(clientes, "tecnica", "Área técnica")
+    if usuario.gestiona_horas_extras:
+        if administrativa_propia or not buscar("gestion"):
+            poner(horas, "administrativa", "Área administrativa")
+        else:
+            poner(horas, "gestion", "Gestión")
+    # Viáticos una sola vez, en el área que la persona ve (financiera primero)
+    destinos = []
+    if usuario.ve_financiera:
+        destinos.append(("financiera", "Área financiera"))
+    if usuario.es_administrativo or usuario.es_supervisor:
+        destinos.append(("administrativa", "Área administrativa") if administrativa_propia or not buscar("gestion")
+                        else ("gestion", "Gestión"))
+    for clave, titulo in ([d for d in destinos if es_propia(d[0])] or destinos)[:1]:
+        poner(viaticos, clave, titulo)
     return grupos
 
 
 def construir(request, datos):
-    """{"propios": [Grupo], "otros": [Grupo], "otros_activo": bool}: lo que la persona trabaja y «Más áreas»."""
+    """{"propios": [Grupo], "pestanas": [Enlace]}: solo las áreas que la persona trabaja (09/12/2026: ya no hay
+    «Más áreas»; el superusuario sin área ve todas) y las pestañas de la opción abierta, si las tiene.
+
+    Una sola área abierta a la vez: la de la página abierta, o si no la primera (base.html recuerda la última que
+    la persona abrió). Se conservan las claves «otros» y «otros_activo» vacías por compatibilidad."""
     grupos = _grupos(request, datos)
     areas = areas_propias(request.user)
     propios = [g for g in grupos if areas is None or g.area in areas]
-    otros = [g for g in grupos if g not in propios]
     if not propios:  # p. ej. un rol sin área en la tabla: no se esconde todo
-        propios, otros = grupos, []
-    return {"propios": propios, "otros": otros, "otros_activo": any(g.activo for g in otros)}
+        propios = grupos
+    abierto = next((g for g in propios if g.activo), propios[0] if propios else None)
+    for g in propios:
+        g.abierto = g is abierto
+    pestanas = next((e.pestanas for g in propios for e in g.enlaces if e.pestanas and e.activo and e.ver_pestanas), [])
+    return {"propios": propios, "otros": [], "otros_activo": False, "pestanas": pestanas}

@@ -134,12 +134,13 @@ class FiltrosYSiguientePasoTests(Base):
         self.ticket(estado=Ticket.Estado.RECEPCIONADO, asignado_a=self.tecnico)
         self.client.force_login(self.coord)
         html = self.client.get(reverse("panel")).content.decode()
-        self.assertIn('Por recepcionar <span class="n">1</span>', html)
-        self.assertIn('Por programar <span class="n">1</span>', html)
+        # 09/12/2026: las etapas van como pestañas arriba del panel (tickets/menu.py), con su número
+        self.assertIn('Recepcionar<span class="badge text-bg-danger">1</span>', html)
+        self.assertIn('Programar visita<span class="badge text-bg-warning">1</span>', html)
         self.assertIn("Siguiente paso", html)
         self.assertIn(f'data-confirmar-recepcion="{nuevo.radicado}"', html)
         self.assertIn(">Programar <i", html)
-        # La etiqueta filtra y conserva la búsqueda
+        # La pestaña filtra y la búsqueda sigue a mano
         r = self.client.get(reverse("panel") + "?estado=por_programar&q=Cámara")
         self.assertNotIn(nuevo.radicado, r.content.decode())
         self.assertIn("«Cámara»", r.content.decode())  # filtro activo con su «×»

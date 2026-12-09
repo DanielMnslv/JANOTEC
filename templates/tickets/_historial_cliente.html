@@ -9,7 +9,18 @@
       <div id="hc-actas" class="accordion-collapse collapse show" data-bs-parent="#historial-cliente"><ul class="list-group list-group-flush">
         {% for a in h.actas %}<li class="list-group-item"><a href="{{ a.get_absolute_url }}" target="_blank" rel="noopener"><span class="radicado">{{ a.numero }}</span></a> · {{ a.fecha|date:"d/m/Y" }} · {{ a.actividad|default:"—" }}{% if a.sistema %} · {{ a.get_sistema_display_corto }}{% endif %}
           <div class="text-muted-jn">{{ a.tecnico_texto|default:"—" }}{% if a.ticket %} · {{ a.ticket.radicado }}{% endif %}</div>
-          {% if a.diagnostico %}<div class="text-truncate" title="{{ a.diagnostico }}">{{ a.diagnostico }}</div>{% endif %}</li>{% endfor %}
+          {% if h.detalle_visitas %}
+          {% if a.resultado %}<div><strong>Resultado registrado:</strong> {{ a.get_resultado_display }}</div>{% endif %}
+          <details class="mt-1">
+            <summary>Ver hallazgos de esta visita</summary>
+            {% if a.diagnostico %}<div><strong>Diagnóstico:</strong> {{ a.diagnostico|truncatechars:400 }}</div>{% endif %}
+            {% if a.observaciones %}<div><strong>Observaciones:</strong> {{ a.observaciones|truncatechars:400 }}</div>{% endif %}
+            {% if a.requeridos_en_visita %}
+            <div class="fw-semibold">Requerido en esa visita</div>
+            <ul class="mb-1">{% for e in a.requeridos_en_visita %}<li>{% if e.cantidad %}{{ e.cantidad }} × {% endif %}{{ e.equipo }}{% if e.referencia %} · {{ e.referencia }}{% endif %}</li>{% endfor %}</ul>
+            {% endif %}
+          </details>
+          {% elif a.diagnostico %}<div class="text-truncate" title="{{ a.diagnostico }}">{{ a.diagnostico }}</div>{% endif %}</li>{% endfor %}
       </ul></div></div>{% endif %}
     {% if h.instalados or h.de_propuestas %}<div class="accordion-item"><h3 class="accordion-header"><button class="accordion-button collapsed py-2" type="button" data-bs-toggle="collapse" data-bs-target="#hc-instalado">Equipos y materiales instalados por JANOTEC</button></h3>
       <div id="hc-instalado" class="accordion-collapse collapse" data-bs-parent="#historial-cliente"><ul class="list-group list-group-flush">

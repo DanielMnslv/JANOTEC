@@ -1,9 +1,10 @@
-{# Un grupo del menú lateral (tickets/menu.Grupo). Dentro de «Más áreas» (plegar) arranca cerrado. #}
+{# Un grupo del menú lateral (tickets/menu.Grupo). Una sola área abierta a la vez (base.html). Cada opción con su ícono; #}
+{# en el menú compacto el título se cambia por el ícono del área y el nombre de cada opción sale al pasar el mouse (09/12/2026). #}
 <li class="menu-seccion">
-  <details class="menu-desplegable" data-clave="{{ g.clave }}"{% if g.activo %} open data-activo{% elif g.abierto and not plegar %} open{% endif %}>
-    <summary class="menu-grupo">{{ g.titulo }}<i class="bi bi-chevron-down ms-auto flecha-menu"></i></summary>
+  <details class="menu-desplegable" data-clave="{{ g.clave }}"{% if g.activo %} open data-activo{% elif g.abierto %} open{% endif %}>
+    <summary class="menu-grupo" title="{{ g.titulo }}"><i class="bi {{ g.icono }} menu-grupo-icono" aria-hidden="true"></i><span class="menu-grupo-texto">{{ g.titulo }}</span><i class="bi bi-chevron-down ms-auto flecha-menu" aria-hidden="true"></i></summary>
     <ul class="nav flex-column">
-      {% for e in g.enlaces %}<li class="nav-item"><a class="nav-link{% if e.activo %} active{% endif %}" href="{{ e.url }}">{% if e.paso %}<span class="menu-paso" title="Paso {{ e.paso }}">{{ e.paso }}</span>{% else %}<i class="bi {{ e.icono }}"></i>{% endif %} {{ e.nombre }}{% if e.contador %} <span class="badge text-bg-{{ e.contador_clase }} ms-auto" title="{{ e.contador_ayuda }}">{{ e.contador }}</span>{% endif %}</a></li>{% endfor %}
+      {% for e in g.enlaces %}<li class="nav-item"><a class="nav-link{% if e.activo %} active{% endif %}" href="{{ e.url }}" title="{% if e.paso %}Paso {{ e.paso }} · {% endif %}{{ e.nombre }}{% if e.contador %} ({{ e.contador }}){% endif %}"><i class="bi {{ e.icono }}" aria-hidden="true"></i><span class="menu-texto">{{ e.nombre }}</span>{% if e.contador %} <span class="badge text-bg-{{ e.contador_clase }} ms-auto" title="{{ e.contador_ayuda }}">{{ e.contador }}</span>{% endif %}</a></li>{% endfor %}
     </ul>
   </details>
 </li>

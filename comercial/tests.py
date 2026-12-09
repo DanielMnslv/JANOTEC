@@ -972,7 +972,7 @@ class CotizadorTests(BaseComercial):
         r = self.client.get(modulo)
         self.assertEqual((r.context["por_aprobar"], r.context["por_armar"]), ([t.ficha], []))
         self.assertContains(r, "Por aprobar: las revisa usted")
-        self.assertContains(r, 'title="Propuestas esperando su aprobación">1<')
+        self.assertContains(r, 'Por aprobar (dirección)<span class="badge text-bg-warning">1<')  # pestaña (09/12/2026)
         self.client.post(url, {"accion": "devolver", "observaciones": "Revisar el precio del switch"})
         # Devuelta: administrativa la ve con las observaciones de dirección
         self.client.force_login(administrativa)

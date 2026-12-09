@@ -1330,7 +1330,14 @@ def _diligenciar_acta(request, empresa, sede, ticket=None, envio_campo=None):
     ]
     from . import historial_cliente
 
-    equipos_sede, sistema_plan = _equipos_de_la_sede(sede, ticket)
+    actas_previas = actas_visibles(request.user).filter(empresa=empresa, fecha__lte=timezone.now())
+    if sede:
+        actas_previas = actas_previas.filter(sede=sede)
+    elif ticket:
+        actas_previas = actas_previas.filter(ticket=ticket)
+    else:
+        actas_previas = actas_previas.none()
+    equipos_sede, sistema_plan = _equipos_de_la_sede(sede, ticket, actas_previas=actas_previas)
     return render(request, "tickets/acta_form.html", {
         "equipos_sede": equipos_sede, "sistema_plan": sistema_plan,
         "ticket": ticket, "empresa": empresa, "sede": sede, "grupos_equipos": grupos_equipos,
@@ -1341,18 +1348,23 @@ def _diligenciar_acta(request, empresa, sede, ticket=None, envio_campo=None):
         "mat_activos": mat_activos,
         "mat_insumos": [(i, c, usados.get(i.pk, "")) for i, c in mat_insumos],
         "elegidos": {int(pk) for pk in elegidos if str(pk).isdigit()}, "material_errores": material_errores,
-        "propuesta_material": propuesta, "historial": historial_cliente.resumen(empresa, sede, excluir_ticket=ticket),
+        "propuesta_material": propuesta,
+        "historial": historial_cliente.resumen(empresa, sede, excluir_ticket=ticket, actas_previas=actas_previas),
     })
 
 
-def _equipos_de_la_sede(sede, ticket=None):
+def _equipos_de_la_sede(sede, ticket=None, *, actas_previas):
     """Los equipos cargados en la sede (en servicio) para traerlos a «Equipos intervenidos» del acta, y el sistema del
     plan si el ticket es de un mantenimiento programado (esos vienen marcados)."""
     if not sede:
         return [], ""
     from cronograma.models import EjecucionMantenimiento, EquipoInstalado
+    from django.db.models import Prefetch
 
+    historial_equipo = (EquipoActa.objects.filter(acta__in=actas_previas)
+                        .select_related("acta").order_by("-acta__fecha", "-pk")[:3])
     equipos = list(sede.equipos_instalados.exclude(estado=EquipoInstalado.Estado.RETIRADO)
+                   .prefetch_related(Prefetch("registros_acta", queryset=historial_equipo, to_attr="visitas_previas"))
                    .order_by("sistema", "ubicacion", "tipo"))
     sistema = ""
     if ticket is not None:

@@ -46,9 +46,10 @@
 <div class="card">
   <div class="card-body border-bottom">
     {# Vistas rápidas como etiquetas con su número; la búsqueda siempre a mano y los demás filtros plegados #}
-    <div class="etiquetas-filtro mb-2">
+    {# Con las pestañas del menú arriba (base.html) estas etiquetas sobran #}
+    {% if not menu.pestanas %}<div class="etiquetas-filtro mb-2">
       {% for e in etiquetas_estado %}<a class="etiqueta-filtro {% if e.activa %}activa{% elif e.n == 0 %}vacia{% endif %}" href="{{ e.url }}">{{ e.nombre }}{% if e.n is not None %} <span class="n">{{ e.n }}</span>{% endif %}</a>{% endfor %}
-    </div>
+    </div>{% endif %}
     <form method="get">
       <input type="hidden" name="estado" value="{{ form.estado.value|default_if_none:'' }}">
       <input type="hidden" name="orden" value="{{ orden }}">
