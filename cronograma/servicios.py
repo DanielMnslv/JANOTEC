@@ -384,8 +384,15 @@ def texto_sst(actividad):
 # ---------------------------------------------------------------------------------------------------------------------
 # Solicitud del vehículo (23/11/2026): reemplaza el correo que coordinación escribía a mano
 # ---------------------------------------------------------------------------------------------------------------------
+def correos_vehiculos():
+    """Quienes asignan los vehículos: todos los contactos «Vehículos» activos del Directorio (09/12/2026: Logística,
+    Fredy Augusto Estepa Ortega, con sus dos correos)."""
+    return Contacto.correos_de(Contacto.Tipo.VEHICULOS, settings.NOTIFICAR_VEHICULOS_EMAIL)
+
+
 def correo_vehiculos():
-    return Contacto.correo_de(Contacto.Tipo.VEHICULOS, settings.NOTIFICAR_VEHICULOS_EMAIL)
+    """Los mismos correos en un texto, para mostrarlos («a@x.co, b@x.co»); vacío si no hay a quién pedir."""
+    return ", ".join(correos_vehiculos())
 
 
 def _pedido_vehiculo(actividad):
@@ -442,8 +449,9 @@ def solicitar_vehiculo(actividad, autor=None):
     if pedido == actividad.vehiculo_enviado:
         return ""
     motivo = "cancelada" if not pedido else ("cambio" if actividad.vehiculo_enviado else "nueva")
-    destino = correo_vehiculos()
-    if not destino:
+    destinos = correos_vehiculos()
+    destino = ", ".join(destinos)
+    if not destinos:
         log.warning("Actividad %s requiere vehículo pero no hay correo de «Vehículos» en el Directorio", actividad.pk)
         return ""
     tipo = {"nueva": "SOLICITUD", "cambio": "ACTUALIZACIÓN DE SOLICITUD", "cancelada": "CANCELACIÓN DE SOLICITUD"}[motivo]
@@ -452,7 +460,7 @@ def solicitar_vehiculo(actividad, autor=None):
     if actividad.sede:
         asunto += f" · {actividad.sede.upper()}"
     copia = [autor.email] if autor is not None and getattr(autor, "email", "") else []
-    notif._enviar(asunto, texto_vehiculo(actividad, motivo), [destino] + copia)
+    notif._enviar(asunto, texto_vehiculo(actividad, motivo), destinos + [c for c in copia if c not in destinos])
     if actividad.pk and Actividad.objects.filter(pk=actividad.pk).exists():
         Actividad.objects.filter(pk=actividad.pk).update(vehiculo_enviado=pedido,
                                                          vehiculo_enviada=timezone.now() if pedido else None)

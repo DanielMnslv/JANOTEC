@@ -352,6 +352,13 @@ class Contacto(models.Model):
         c = cls.objects.filter(tipo=tipo, activo=True).exclude(email="").first()
         return c.email if c else respaldo
 
+    @classmethod
+    def correos_de(cls, tipo, respaldo=""):
+        """Todos los correos activos de ese tipo (p. ej. logística con dos buzones); si no hay, el del .env."""
+        correos = list(dict.fromkeys(cls.objects.filter(tipo=tipo, activo=True).exclude(email="")
+                                     .order_by("pk").values_list("email", flat=True)))
+        return correos or [c.strip() for c in (respaldo or "").split(",") if c.strip()]
+
 
 def nuevo_token_enlace():
     return secrets.token_urlsafe(32)

@@ -100,3 +100,21 @@ class SolicitudVehiculoTests(BaseCronograma):
         self.assertContains(r, "no hay a quién pedirlo")
         self.assertEqual(self.correos_vehiculo(), [])
         self.assertIsNone(Actividad.objects.get().vehiculo_enviada)
+
+
+@override_settings(NOTIFICAR_VEHICULOS_EMAIL="")
+class VehiculoLogisticaTests(BaseCronograma):
+    """09/12/2026: la solicitud va a Logística (Fredy Estepa) en sus dos correos; un contacto inactivo no recibe."""
+
+    def test_llega_a_los_dos_correos_de_logistica(self):
+        Contacto.objects.create(nombre="Anterior", email="viejo@janotec.test", tipo=Contacto.Tipo.VEHICULOS, activo=False)
+        for correo in ("f.estepa@seguridadjano.com", "glogistica.jano@gmail.com"):
+            Contacto.objects.create(nombre="Fredy Augusto Estepa Ortega", email=correo, tipo=Contacto.Tipo.VEHICULOS)
+        mail.outbox.clear()
+        self.programar(proximo(1), vehiculo="on", vehiculo_placa="JSN758", vehiculo_conductor=self.tec2.pk,
+                       vehiculo_hora_salida="07:00")
+        enviados = [m for m in mail.outbox if "VEHÍCULO" in m.subject]
+        self.assertEqual(len(enviados), 1)
+        self.assertIn("f.estepa@seguridadjano.com", enviados[0].to)
+        self.assertIn("glogistica.jano@gmail.com", enviados[0].to)
+        self.assertNotIn("viejo@janotec.test", enviados[0].to)
