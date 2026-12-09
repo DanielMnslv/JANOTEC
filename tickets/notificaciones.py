@@ -129,7 +129,7 @@ def _enviar(asunto, cuerpo, destinatarios):
 
 def enviar_al_cliente(asunto, destinatarios, titulo, parrafos, saludo="", datos=(), destacado="", aviso="",
                       boton=None, radicado="", estado="", firma="Área de Soporte Técnico", adjuntos=(), calificar=None,
-                      acciones=()):
+                      acciones=(), urgente=False):
     """Correo formal para el cliente: HTML con la marca de JANOTEC y la misma información en texto plano.
 
     `destinatarios`: el primero es el principal («Para»); los demás van en copia («CC»).
@@ -143,7 +143,8 @@ def enviar_al_cliente(asunto, destinatarios, titulo, parrafos, saludo="", datos=
     contexto = {"titulo": titulo, "saludo": saludo, "parrafos": [p for p in parrafos if p], "datos": [d for d in datos if d[1]],
                 "destacado": destacado, "aviso": aviso, "radicado": radicado, "estado": estado, "firma": firma,
                 "boton_texto": boton[0] if boton else "", "boton_url": boton[1] if boton else "",
-                "resumen": next((p for p in parrafos if p), titulo)[:140], "estrellas": [], "acciones": list(acciones)}
+                "resumen": next((p for p in parrafos if p), titulo)[:140], "estrellas": [], "acciones": list(acciones),
+                "estado_urgente": urgente}
     if calificar is not None:
         from .calificacion import enlace
         contexto["estrellas"] = [(n, enlace(calificar, n)) for n in range(1, calificar.ESCALA_CALIFICACION + 1)]
@@ -186,28 +187,34 @@ def _datos_solicitud(ticket):
             ("Tipo de servicio", f"{ticket.get_tipo_display()} · {ticket.sistema_display}")]
 
 
-# Cambios de estado que se le avisan al cliente por correo: ninguno (decisión del 09/11/2026: el cliente no
-# recibe correos de cambio de estado, ni «en proceso» ni «cerrada»). Ve el avance en «Consultar mi solicitud».
-# Para volver a avisar una etapa, agréguela aquí: {"estado": ("Título", ["párrafo", …])}.
-ETAPAS_CLIENTE = {}
+# Cambios de estado que se le avisan al cliente por correo (09/12/2026):
+# - «Recepcionado» (solo al pasar de «Generado»): es el primer correo que recibe. Confirma el radicado y que la
+#   solicitud ya está en proceso, con lo que el equipo le haya escrito antes o al recepcionar.
+# - «Cerrado»: avisa el cierre y lo invita a calificar la atención (10 estrellas).
+# Las demás etapas las ve en «Consultar mi solicitud». Para avisar otra: {"estado": ("Título", ["párrafo", …])}.
+ETAPAS_CLIENTE = {
+    "recepcionado": ("Su solicitud está en proceso", [
+        "Recibimos su solicitud y nuestro equipo técnico ya la está gestionando. Pronto la asignaremos al cronograma "
+        "de visitas y le enviaremos la autorización de ingreso con la fecha, la hora y el personal técnico.",
+        "Con su número de radicado puede consultar el avance en cualquier momento, sin usuario ni contraseña."]),
+    "cerrado": ("Su solicitud fue cerrada", [
+        "Damos por atendida y cerrada su solicitud. Gracias por confiar en JANOTEC.",
+        "Si el inconveniente se vuelve a presentar, responda este correo o radique una nueva solicitud."]),
+}
+
+
+def _respuestas_previas(ticket, hasta):
+    """Lo que el equipo le escribió al cliente antes de recepcionar (o al recepcionar): va en el correo de recepción."""
+    from .models import Seguimiento
+
+    return [s.mensaje.strip() for s in ticket.seguimientos.filter(
+        tipo=Seguimiento.Tipo.COMENTARIO, interno=False, creado__lte=hasta).select_related("autor").order_by("creado")
+        if s.mensaje.strip() and not (s.autor and s.autor.es_cliente)]
 
 
 def ticket_creado(ticket):
-    """Correo al cliente con su radicado cuando registra la solicitud."""
-    enviar_al_cliente(
-        f"[{ticket.radicado}] Solicitud registrada: {ticket.asunto}",
-        correos_cliente(ticket),
-        "Su solicitud fue registrada",
-        [f"Registramos su solicitud con el número de radicado {ticket.radicado}. Con este número puede consultar "
-         "el avance en cualquier momento, sin usuario ni contraseña.",
-         "Nuestro equipo técnico la revisará y nos comunicaremos con usted para coordinar la atención."],
-        saludo=_saludo(ticket), radicado=ticket.radicado, estado="Generado",
-        datos=_datos_solicitud(ticket) + [
-            ("Descripción", ticket.descripcion),
-            ("Días sin disponibilidad", ticket.resumen_no_disponible),
-            ("Contacto en sitio", " · ".join(x for x in (ticket.contacto_nombre, ticket.contacto_telefono) if x))],
-        boton=("Consultar mi solicitud", _consulta(ticket)),
-    )
+    """Al radicar solo se avisa al área técnica (09/12/2026): el cliente recibe su primer correo al recepcionarse
+    la solicitud («Su solicitud está en proceso»), así sabe que no solo quedó radicada sino que ya se gestiona."""
     _enviar(
         f"[{ticket.radicado}] {ticket.get_tipo_display()} de {ticket.empresa} — por recepcionar",
         (
@@ -234,19 +241,32 @@ def actualizacion_para_cliente(ticket, seguimiento):
     if seguimiento is None or seguimiento.interno:
         return
     destacado = seguimiento.mensaje
+    datos = _datos_solicitud(ticket)
     if seguimiento.estado_nuevo:
         if seguimiento.estado_nuevo not in ETAPAS_CLIENTE or ticket.estado != seguimiento.estado_nuevo:
             return
         titulo, parrafos = ETAPAS_CLIENTE[ticket.estado]
         if ticket.estado == ticket.Estado.RECEPCIONADO:
-            destacado = ""  # el mensaje automático de recepción repite lo que ya dicen los párrafos
+            # Solo la primera recepción (no cuando vuelve de inventario o de una nueva visita)
+            if seguimiento.estado_anterior and seguimiento.estado_anterior != ticket.Estado.GENERADO:
+                return
+            # El mensaje automático de recepción repite los párrafos; lo que el equipo escribió antes o al
+            # recepcionar, sí va
+            escrito = _respuestas_previas(ticket, seguimiento.creado)
+            if seguimiento.mensaje.strip() and not seguimiento.mensaje.startswith("Recibimos su solicitud:"):
+                escrito.append(seguimiento.mensaje.strip())
+            destacado = "\n\n".join(escrito)
+            datos += [("Descripción", ticket.descripcion),
+                      ("Contacto en sitio", " · ".join(x for x in (ticket.contacto_nombre, ticket.contacto_telefono) if x))]
+    elif ticket.estado == ticket.Estado.GENERADO:
+        return  # aún sin recepcionar: la respuesta le llega en el correo de recepción
     else:
         titulo, parrafos = "Tenemos una respuesta a su solicitud", []
     calificar = ticket.estado == ticket.Estado.CERRADO and not ticket.calificacion
     enviar_al_cliente(
         f"[{ticket.radicado}] {titulo}: {ticket.asunto}", correos_cliente(ticket), titulo, parrafos,
         saludo=_saludo(ticket), radicado=ticket.radicado, estado=ticket.get_estado_display(),
-        destacado=destacado, datos=_datos_solicitud(ticket),
+        destacado=destacado, datos=datos,
         # Al cerrar, en lugar del botón de consulta el cliente califica directamente con 10 estrellas
         boton=None if calificar else ("Consultar mi solicitud", _consulta(ticket)),
         calificar=ticket if calificar else None,
@@ -383,10 +403,15 @@ def oportunidad_detectada(oportunidad):
 
 
 def acta_registrada(acta):
-    """Copia del acta a los correos indicados en «Copia correo a» (como hacía SafetyTrack) y al cliente."""
-    # Primero quien gestiona la solicitud (va en «Para»); las copias del acta van después, en copia
-    destinatarios = correos_cliente(acta.ticket) if acta.ticket else []
-    destinatarios += [c.strip() for c in acta.copia_correo.split(";") if c.strip()]
+    """Copia del acta para uso interno (09/12/2026: el acta no se le envía al cliente). Les llega a los correos del
+    personal JANOTEC escritos en «Copia correo a» y a coordinación técnica; los correos externos se omiten."""
+    from config.correo import correos_internos
+
+    internos = correos_internos()
+    destinatarios = [c.strip() for c in acta.copia_correo.replace(",", ";").split(";")
+                     if c.strip() and c.strip().lower() in internos]
+    if settings.NOTIFICAR_SOPORTE_EMAIL:
+        destinatarios.append(settings.NOTIFICAR_SOPORTE_EMAIL)
     fecha = timezone.localtime(acta.fecha)
     intervenidos = ", ".join(e.equipo + (f" ({e.get_trabajo_display().lower()})" if e.trabajo else "")
                              for e in acta.equipos_intervenidos if e.equipo)
@@ -394,13 +419,14 @@ def acta_registrada(acta):
     requeridos = ", ".join(e.equipo + (f" ({e.cantidad})" if e.cantidad else "") for e in acta.equipos_requeridos if e.equipo)
     retirados = ", ".join(e.equipo + (f" ({e.get_propiedad_display().split(':')[0].lower()})" if e.propiedad else "")
                           for e in acta.equipos_retirados if e.equipo)
-    asunto = f"[Acta {acta.numero}]" + (f" [{acta.ticket.radicado}]" if acta.ticket else "") + f" Acta de servicio técnico · {acta.empresa}"
+    asunto = (f"[Acta {acta.numero}] [{acta.ticket.radicado}] Acta de servicio técnico · {acta.empresa}" if acta.ticket
+              else f"[Acta {acta.numero}] Trabajo no programado · {acta.empresa}")
     enviar_al_cliente(
         asunto, destinatarios, f"Acta de servicio técnico N.º {acta.numero}",
-        ["Le compartimos el acta del servicio técnico atendido de manera virtual, firmada por nuestro técnico."
-         if acta.es_virtual else "Le compartimos el acta del servicio técnico realizado en sus instalaciones, firmada "
-         "por nuestro técnico y por la persona que recibió el servicio."],
-        saludo=_saludo(acta.ticket) if acta.ticket else "Cordial saludo.",
+        [f"{acta.tecnico_texto or 'El técnico'} registró el acta del servicio técnico "
+         + ("atendido de manera virtual." if acta.es_virtual else "realizado en las instalaciones del cliente.")
+         + " Uso interno: esta copia no se envía al cliente."],
+        saludo="Cordial saludo.",
         radicado=acta.ticket.radicado if acta.ticket else "", estado=acta.get_resultado_display(),
         datos=[("Fecha", f"{fecha:%d/%m/%Y · %I:%M %p}".replace("AM", "a. m.").replace("PM", "p. m.")),
                ("Cliente / sede", f"{acta.empresa} · {acta.lugar}"),

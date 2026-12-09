@@ -1144,3 +1144,25 @@ class ViaticosTests(BaseCronograma):
         self.assertEqual(self.client.post(reverse("cronograma:viaticos_gestionar", args=[v.pk])).status_code, 403)
         self.client.force_login(self.cli)
         self.assertEqual(self.client.get(url).status_code, 403)
+
+
+class ProgramacionNoSePierdeTests(BaseCronograma):
+    """09/12/2026: si falta algo al programar, la ventana se vuelve a abrir con todo lo diligenciado y los errores."""
+
+    def test_sin_tecnico_vuelve_con_lo_escrito(self):
+        from .models import Actividad
+        r = self.programar(proximo(1), encargados=[], actividad="Revisar UPS y puesta a tierra", insumos="2 batería 12V")
+        self.assertFalse(Actividad.objects.exists())
+        fallida = r.context["programacion_fallida"]
+        self.assertEqual(fallida["datos"]["actividad"], ["Revisar UPS y puesta a tierra"])
+        self.assertEqual(fallida["datos"]["insumos"], ["2 batería 12V"])
+        self.assertIn("encargados", fallida["campos"])
+        self.assertTrue(any("técnico" in e.lower() for e in fallida["errores"]))
+        self.assertContains(r, 'id="programacion-fallida"')
+        self.assertContains(r, "No se guardó")
+        # Solo una vez: al recargar ya no vuelve a abrir la ventana
+        self.assertIsNone(self.client.get(r.redirect_chain[-1][0]).context["programacion_fallida"])
+
+    def test_guardado_correcto_no_deja_nada_pendiente(self):
+        r = self.programar(proximo(1))
+        self.assertIsNone(r.context["programacion_fallida"])

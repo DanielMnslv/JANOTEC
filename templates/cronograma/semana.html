@@ -134,6 +134,11 @@
       </div>
       <div class="modal-body">
         {{ form.ticket }}
+        <div class="alert alert-danger py-2" id="errores-actividad" hidden></div>
+        <div class="alert alert-info small py-2 d-flex align-items-center gap-2" id="aviso-borrador" hidden>
+          <i class="bi bi-cloud-check"></i><span class="flex-grow-1">Recuperamos lo que había diligenciado en esta programación.</span>
+          <button type="button" class="btn btn-sm btn-light border" id="descartar-borrador">Empezar de nuevo</button>
+        </div>
         <div class="alert alert-danger small py-2" id="aviso-restricciones" hidden></div>
         <div class="row g-2">
           <div class="col-md-4"><label class="form-label small mb-1">Fecha</label>{{ form.fecha }}</div>
@@ -144,7 +149,7 @@
           <div class="col-12"><label class="form-label small mb-1">Actividad</label>{{ form.actividad }}</div>
           <div class="col-md-6" id="bloque-tipo"><label class="form-label small mb-1">Tipo</label>{{ form.tipo }}</div>
           <div class="col-md-6"><label class="form-label small mb-1">Línea / solución</label>{{ form.linea }}</div>
-          <div class="col-12"><label class="form-label small mb-1">Personal técnico encargado</label><div class="lista-tecnicos" id="lista-encargados">{% for op in form.encargados %}<div class="form-check">{{ op.tag }} <label class="form-check-label small" for="{{ op.id_for_label }}">{{ op.choice_label }}</label></div>{% endfor %}</div></div>
+          <div class="col-12"><label class="form-label small mb-1">Personal técnico encargado <span class="text-danger">*</span></label><div class="lista-tecnicos" id="lista-encargados">{% for op in form.encargados %}<div class="form-check">{{ op.tag }} <label class="form-check-label small" for="{{ op.id_for_label }}">{{ op.choice_label }}</label></div>{% endfor %}</div></div>
           <div class="col-12"><label class="form-label small mb-1" id="titulo-insumos">Insumos y equipos</label>
             <div id="bloque-selector">{% include "cronograma/_selector_inventario.html" %}</div>{{ form.insumos }}
             <div class="form-text" id="ayuda-insumos"></div></div>
@@ -199,6 +204,7 @@
 {{ valores_tickets|json_script:"valores-tickets" }}
 {{ valores_actividades|json_script:"valores-actividades" }}
 {{ lunes|date:"Y-m-d"|json_script:"lunes" }}
+{{ programacion_fallida|json_script:"programacion-fallida" }}
 {% endif %}
 {% endblock %}
 
@@ -241,8 +247,73 @@
   const casillas = ['trabajo_alturas', 'sst', 'vehiculo', 'via_sst', 'via_tecnicos', 'via_alimentacion', 'via_transporte',
                     'via_gasolina', 'via_otros'];
 
-  function llenar(v, titulo) {
+  // --- Borrador de la ventana (09/12/2026): lo diligenciado se guarda en este navegador mientras se escribe y se
+  // recupera al volver a abrir la misma programación (si la página se recarga, se cierra o falla el guardado).
+  const BORRADOR = 'janotec:cronograma:' + (document.body.dataset.usuario || '') + ':';
+  const VIGENCIA_BORRADOR = 3 * 24 * 3600 * 1000;
+  function claveBorrador() {
+    const editar = form.action.indexOf(urlCrear) === -1 && (form.action.match(/\/(\d+)\//) || [])[1];
+    return BORRADOR + (editar ? 'actividad-' + editar : (campo('ticket').value ? 'ticket-' + campo('ticket').value : 'interna'));
+  }
+  function leerBorrador(clave) {
+    try {
+      const b = JSON.parse(localStorage.getItem(clave) || 'null');
+      if (b && Date.now() - b.t < VIGENCIA_BORRADOR) return b.v;
+      localStorage.removeItem(clave);
+    } catch (e) { /* sin almacenamiento */ }
+    return null;
+  }
+  function valoresDelForm() {
+    const v = {ticket: campo('ticket').value};
+    textos.forEach(function (n) { if (campo(n)) v[n] = campo(n).value; });
+    casillas.forEach(function (n) { if (campo(n)) v[n] = campo(n).checked; });
+    v.encargados = Array.from(form.querySelectorAll('[name=encargados]:checked')).map(function (c) { return parseInt(c.value, 10); });
+    return v;
+  }
+  let guardarBorrador = null;
+  function programarBorrador() {
+    clearTimeout(guardarBorrador);
+    guardarBorrador = setTimeout(function () {
+      try { localStorage.setItem(claveBorrador(), JSON.stringify({t: Date.now(), v: valoresDelForm()})); } catch (e) { /* nada */ }
+    }, 400);
+  }
+  form.addEventListener('input', programarBorrador);
+  form.addEventListener('change', programarBorrador);
+  form.addEventListener('submit', function (e) {
+    // Sin técnico no se puede guardar: se avisa aquí mismo, sin recargar ni perder nada
+    if (!form.querySelector('[name=encargados]:checked')) {
+      e.preventDefault();
+      const caja = document.getElementById('errores-actividad');
+      caja.innerHTML = '<i class="bi bi-exclamation-triangle-fill"></i> <b>Marque al menos un técnico encargado</b> para guardar la programación.';
+      caja.hidden = false;
+      document.getElementById('lista-encargados').classList.add('border', 'border-danger', 'rounded');
+      caja.scrollIntoView({behavior: 'smooth', block: 'center'});
+      return;
+    }
+    try { localStorage.setItem(BORRADOR + 'enviado', claveBorrador()); } catch (err) { /* nada */ }
+  });
+  document.getElementById('descartar-borrador').addEventListener('click', function () {
+    try { localStorage.removeItem(claveBorrador()); } catch (e) { /* nada */ }
+    document.getElementById('aviso-borrador').hidden = true;
+    if (form.dataset.base) llenar(JSON.parse(form.dataset.base), document.getElementById('titulo-actividad').textContent, true);
+  });
+  const fallida = JSON.parse(document.getElementById('programacion-fallida').textContent);
+  // Si se envió y la página volvió sin error, se guardó: el borrador ya no hace falta
+  try {
+    const enviado = localStorage.getItem(BORRADOR + 'enviado');
+    if (enviado && !fallida) localStorage.removeItem(enviado);
+    localStorage.removeItem(BORRADOR + 'enviado');
+  } catch (e) { /* nada */ }
+
+  function llenar(v, titulo, sinBorrador) {
+    form.dataset.base = JSON.stringify(v);
     form.reset();
+    document.getElementById('errores-actividad').hidden = true;
+    form.querySelectorAll('.is-invalid').forEach(function (c) { c.classList.remove('is-invalid'); });
+    campo('ticket').value = v.ticket || '';
+    const borrador = sinBorrador ? null : leerBorrador(claveBorrador());
+    document.getElementById('aviso-borrador').hidden = !borrador;
+    if (borrador) v = Object.assign({}, v, borrador);
     campo('ticket').value = v.ticket || '';
     textos.forEach(function (n) { if (v[n] !== undefined && campo(n)) campo(n).value = v[n]; });
     casillas.forEach(function (n) { campo(n).checked = !!v[n]; });
@@ -332,6 +403,30 @@
       llenar(v, 'Editar actividad' + (v.radicado ? ' · ' + v.radicado : ''));
     });
   });
+
+  // Faltó algo al guardar: se vuelve a abrir la ventana con lo diligenciado y, arriba, lo que hay que corregir
+  if (fallida) {
+    const d = fallida.datos || {}, v = {};
+    textos.forEach(function (n) { if (d[n]) v[n] = d[n][0]; });
+    casillas.forEach(function (n) { v[n] = !!d[n]; });
+    v.encargados = (d.encargados || []).map(function (x) { return parseInt(x, 10); });
+    v.ticket = (d.ticket || [''])[0];
+    const base = v.ticket && tickets[v.ticket] ? tickets[v.ticket] : (fallida.pk && actividades[fallida.pk]) || {};
+    form.action = fallida.action;
+    llenar(Object.assign({}, base, v), (v.ticket && base.radicado ? 'Programar ' + base.radicado
+                                        : fallida.pk ? 'Editar actividad' : 'Nueva actividad interna'), true);
+    document.getElementById('aviso-borrador').hidden = true;
+    const caja = document.getElementById('errores-actividad');
+    caja.innerHTML = '<div class="fw-bold mb-1"><i class="bi bi-exclamation-triangle-fill"></i> No se guardó. Complete lo siguiente y vuelva a guardar (lo que había escrito sigue aquí):</div><ul class="mb-0 small"></ul>';
+    (fallida.errores || []).forEach(function (e) {
+      const li = document.createElement('li'); li.textContent = e; caja.querySelector('ul').appendChild(li);
+    });
+    caja.hidden = false;
+    (fallida.campos || []).forEach(function (n) {
+      if (n === 'encargados') document.getElementById('lista-encargados').classList.add('is-invalid', 'border', 'border-danger', 'rounded');
+      else if (campo(n)) campo(n).classList.add('is-invalid');
+    });
+  }
 
   // Arrastrar: tickets desde la izquierda o actividades entre días
   document.querySelectorAll('[draggable=true]').forEach(function (el) {

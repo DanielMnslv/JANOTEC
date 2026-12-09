@@ -17,5 +17,7 @@ Por favor responda:
 ACEPTAR: {{ aceptar }}
 RECHAZAR: {{ rechazar }}
 
+Si necesita cambiar la fecha o la hora, rechace indicando cuándo puede recibirnos, responda este correo o comuníquese al 310 229 8160.
+
 — Coordinación TIC · JANOTEC S.A.S.
 {% endautoescape %}

@@ -12,6 +12,11 @@ def empresa(request):
     datos = {"MARCA": {"nombre": "JANOTEC", "lema": "Seguridad electrónica"}, "modulo_administrativo": MODULO_ADMINISTRATIVO,
              "PRUEBAS_HABILITADAS": settings.PRUEBAS_HABILITADAS}
     usuario = getattr(request, "user", None)
+    try:  # Propuestas con una semana sin respuesta del cliente: aviso en rojo para quien las sigue (09/12/2026)
+        from comercial.sin_respuesta import para_aviso
+        datos["propuestas_sin_respuesta"] = para_aviso(usuario)
+    except Exception:  # noqa: BLE001 — el aviso nunca tumba la página
+        datos["propuestas_sin_respuesta"] = []
     if usuario is not None and usuario.is_authenticated and usuario.es_direccion:
         from comercial.models import Cotizacion
         datos["propuestas_por_aprobar"] = Cotizacion.objects.filter(en_revision=True).count()

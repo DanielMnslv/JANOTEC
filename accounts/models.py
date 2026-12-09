@@ -159,6 +159,11 @@ class Usuario(AbstractUser):
         "lleva las horas extras", default=False,
         help_text="Revisa las horas extras de todos: valida, corrige o borra un registro que quedó mal y descarga el Excel.",
     )
+    sigue_propuestas = models.BooleanField(
+        "sigue las propuestas sin respuesta", default=False,
+        help_text="Recibe la alerta (correo y aviso en la plataforma) cuando una propuesta enviada lleva una semana "
+                  "sin respuesta del cliente.",
+    )
     firma = models.ImageField("firma escaneada", upload_to="firmas/usuarios/", blank=True,
                               help_text="PNG con fondo blanco o transparente. Sale en «Elaboró» de las propuestas que arma.")
 

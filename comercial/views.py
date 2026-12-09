@@ -57,6 +57,8 @@ def bandeja(request):
     (elaborando o ajustando la propuesta) y lo que está en técnica se ve aparte, como seguimiento.
     Arriba muestra el conteo por etapa y cuántas propuestas ya pasaron la fecha máxima que pidió el cliente.
     """
+    from . import sin_respuesta
+    sin_respuesta.revisar_si_toca()  # alerta de propuestas con una semana sin respuesta (red de seguridad)
     base = tickets_visibles(request.user).filter(ficha__isnull=False)
     vista = request.GET.get("vista", "comercial")
     if vista == "comercial":

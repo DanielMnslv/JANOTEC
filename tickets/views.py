@@ -158,6 +158,8 @@ def mi_dia(request):
     cierre.revisar_si_toca()
     from inventario import alertas
     alertas.revisar_si_toca()
+    from comercial import sin_respuesta
+    sin_respuesta.revisar_si_toca()
     areas = agenda.pendientes(request.user)
     grupos = [g for a in areas for g in a["grupos"]]
     # Pocas tarjetas: con más de 4 grupos (quien cubre varias áreas) solo salen las que tienen algo pendiente

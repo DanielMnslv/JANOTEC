@@ -101,7 +101,9 @@ def semana(request):
         contexto["cambios_pendientes"] = bool(cambio and cambio["hay"])
         contexto["publicada"] = cambio["publicacion"] if cambio else None
         contexto.update(programables=programables, valores_tickets=valores, valores_actividades=actividades_json,
-                        form=ActividadForm(), forzar=request.GET.get("forzar", ""))
+                        form=ActividadForm(), forzar=request.GET.get("forzar", ""),
+                        # Si al guardar faltó algo, la ventana se vuelve a abrir con lo diligenciado y los errores
+                        programacion_fallida=request.session.pop("programacion_fallida", None))
     return render(request, "cronograma/semana.html", contexto)
 
 
@@ -119,10 +121,17 @@ def guardar(request, pk=None):
     tecnicos_antes = list(actividad.tecnicos()) if actividad else []
     form = ActividadForm(request.POST, instance=actividad)
     if not form.is_valid():
-        for campo, errores in form.errors.items():
-            for e in errores:
+        # 09/12/2026: no se pierde lo diligenciado. La ventana se vuelve a abrir con todo lo escrito y lo que falta
+        # marcado arriba (antes se recargaba la página vacía y el error quedaba arriba, fácil de no ver).
+        errores = []
+        for campo, lista in form.errors.items():
+            for e in lista:
                 etiqueta = form.fields[campo].label if campo in form.fields else ""
-                messages.error(request, f"{etiqueta}: {e}" if etiqueta else e)
+                errores.append(f"{etiqueta[:1].upper() + etiqueta[1:]}: {e}" if etiqueta else e)
+        request.session["programacion_fallida"] = {
+            "action": request.path, "pk": pk or "", "errores": errores, "campos": list(form.errors),
+            "datos": {k: request.POST.getlist(k) for k in request.POST if k != "csrfmiddlewaretoken"}}
+        messages.error(request, "No se guardó la programación (lo diligenciado sigue en la ventana): " + " · ".join(errores))
         try:
             return redirect(_url_semana(date.fromisoformat(request.POST.get("fecha", ""))))
         except ValueError:

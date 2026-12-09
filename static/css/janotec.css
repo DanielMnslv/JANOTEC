@@ -597,3 +597,8 @@ textarea.con-redaccion { border-bottom-left-radius: 0; border-bottom-right-radiu
   html.menu-compacto .barra-pie { justify-content: center; padding: .6rem .3rem; }
   html.menu-compacto .btn-compactar i { transform: rotate(180deg); }
 }
+
+/* Alerta de propuestas con una semana sin respuesta del cliente (09/12/2026): grande y en rojo */
+.alerta-propuestas { background: #b3261e; color: #fff; border-radius: .75rem; padding: 1rem 1.25rem; margin-bottom: 1.25rem; box-shadow: 0 4px 14px rgba(179,38,30,.25); }
+.alerta-propuestas a { color: #fff; text-decoration: underline; }
+.alerta-propuestas .btn-light { color: #b3261e; text-decoration: none; }

@@ -12,7 +12,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800&family=Carlito:wght@400;700&display=swap" rel="stylesheet">
   <link href="{% static 'vendor/bootstrap/bootstrap.min.css' %}" rel="stylesheet">
   <link href="{% static 'vendor/bootstrap-icons/bootstrap-icons.min.css' %}" rel="stylesheet">
-  <link href="{% static 'css/janotec.css' %}?v=20261209b" rel="stylesheet">
+  <link href="{% static 'css/janotec.css' %}?v=20261209c" rel="stylesheet">
   {% if user.is_authenticated and user.es_personal %}<link rel="manifest" href="{% static 'campo.webmanifest' %}">{% endif %}
   {# Menú compacto (solo íconos) en pantalla grande: se aplica antes de pintar para que no parpadee #}
   <script>try { if (localStorage.getItem('menu:compacto') === '1') document.documentElement.classList.add('menu-compacto'); } catch (e) { /* sin almacenamiento */ }</script>
@@ -97,6 +97,22 @@
 </div>
 {% endif %}
 <main class="container-xl py-4">
+  {% if propuestas_sin_respuesta %}{# Propuestas con una semana sin respuesta del cliente (comercial/sin_respuesta.py) #}
+  <div class="alerta-propuestas no-imprimir" role="alert">
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      <i class="bi bi-exclamation-octagon-fill fs-3"></i>
+      <div class="flex-grow-1">
+        <div class="fw-bold fs-5">{{ propuestas_sin_respuesta|length }} propuesta{{ propuestas_sin_respuesta|length|pluralize }} sin respuesta del cliente hace más de una semana</div>
+        <div class="small">De su respuesta depende que el proceso continúe: comuníquese con el cliente y registre la respuesta.</div>
+      </div>
+      <a class="btn btn-light btn-sm fw-bold" href="{% url 'comercial:bandeja' %}?vista=enviada">Ver propuestas enviadas</a>
+    </div>
+    <ul class="mb-0 mt-2 small">
+      {% for v, dias in propuestas_sin_respuesta|slice:":5" %}<li><a href="{{ v.ficha.get_absolute_url }}">{{ v.ficha.ticket.radicado }}</a> · {{ v.ficha.ticket.empresa }} · {{ v.codigo|default:v.numero }} · <strong>{{ dias }} días</strong></li>{% endfor %}
+      {% if propuestas_sin_respuesta|length > 5 %}<li>y {{ propuestas_sin_respuesta|length|add:"-5" }} más…</li>{% endif %}
+    </ul>
+  </div>
+  {% endif %}
   {% if menu.pestanas %}{# Etapas de la opción abierta del menú (tickets/menu.py), como pestañas #}
   <nav class="pestanas-area no-imprimir" aria-label="Etapas">
     {% for p in menu.pestanas %}<a class="pestana{% if p.activo %} activa{% endif %}" href="{{ p.url }}"{% if p.activo %} aria-current="page"{% endif %}{% if p.contador_ayuda %} title="{{ p.contador_ayuda }}"{% endif %}><i class="bi {{ p.icono }}" aria-hidden="true"></i>{{ p.nombre }}{% if p.contador %}<span class="badge text-bg-{{ p.contador_clase }}">{{ p.contador }}</span>{% endif %}</a>{% endfor %}

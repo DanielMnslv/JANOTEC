@@ -115,7 +115,7 @@ class FlujoTecnicoTests(BaseFlujos):
             "contacto_nombre": "Daniel", "contacto_telefono": "3214061219", "contacto_email": "cliente@ganacampo.co"})
         t = Ticket.objects.get()
         self.assertEqual(t.estado, E.GENERADO)
-        self.assertTrue(self.para("cliente@ganacampo.co"), "el cliente recibe «Solicitud registrada»")
+        self.assertFalse(self.para("cliente@ganacampo.co"), "09/12/2026: al radicar no le llega nada; su correo es al recepcionar")
         self.assertTrue(self.para(COORD), "el coordinador recibe «por recepcionar»")
         self.assertIn(t.radicado, self.radicados(self.jguana, reverse("panel")), "aparece en la recepción de jguana")
 
@@ -143,7 +143,7 @@ class FlujoTecnicoTests(BaseFlujos):
         self.client.post(reverse("recepcionar", args=[t.radicado]))
         t.refresh_from_db()
         self.assertEqual(t.estado, E.RECEPCIONADO)
-        self.assertFalse(self.para("cliente@ganacampo.co"), "al cliente no le llegan los cambios de estado")
+        self.assertEqual(len(self.para("cliente@ganacampo.co")), 1, "al recepcionar le llega «Su solicitud está en proceso»")
 
         # Programa con el material que va a usar: lo debe recibir bodega (la autorización se pide al validar)
         mail.outbox.clear()
@@ -193,7 +193,7 @@ class FlujoTecnicoTests(BaseFlujos):
         activo.refresh_from_db()
         self.assertEqual(t.estado, E.VISITA_EJECUTADA)
         self.assertEqual(activo.lugar, "cliente", "lo instalado queda registrado en el cliente")
-        self.assertTrue(self.para("cliente@ganacampo.co"), "el cliente recibe copia del acta")
+        self.assertFalse(self.para("cliente@ganacampo.co"), "09/12/2026: el acta es de uso interno, no le llega al cliente")
 
         self.client.force_login(self.cliente)
         self.client.post(reverse("confirmar_solucion", args=[t.radicado]), {"accion": "aceptar"})

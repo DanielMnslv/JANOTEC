@@ -270,6 +270,8 @@ class PropuestaVersion(models.Model):
     enviada_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+")
     enviada = models.DateTimeField()
     respondida = models.DateTimeField(null=True, blank=True)
+    # Último aviso de «sin respuesta del cliente» (comercial/sin_respuesta.py): se repite cada semana mientras siga igual
+    aviso_sin_respuesta = models.DateTimeField(null=True, blank=True, editable=False)
     # Entrega por medio de comercial: con algunos clientes el asesor la lleva en persona en vez de que salga por correo
     por_comercial = models.BooleanField(
         "se entrega por medio de comercial", default=False,

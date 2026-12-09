@@ -80,7 +80,8 @@ class ClienteTests(BaseTickets):
         self.assertEqual((t.radicado_por, t.municipio, t.asunto), (self.cli_a, "Villavicencio", "Cámara caída"))
         self.assertEqual(t.adjuntos.count(), 1)
         destinatarios = {d for m in mail.outbox for d in m.to + m.cc}
-        self.assertIn("a@x.co", destinatarios)
+        # 09/12/2026: al radicar solo se avisa al área técnica; el cliente recibe su correo al recepcionarse
+        self.assertNotIn("a@x.co", destinatarios)
         self.assertIn("soporte@janotec.test", destinatarios)
         self.assertIn(t.radicado, mail.outbox[0].subject)
 
@@ -328,7 +329,11 @@ class PersonalTests(BaseTickets):
         self.assertEqual((t.estado, t.prioridad, t.asignado_a), (E.RECEPCIONADO, "alta", self.agente))
         visibles = t.seguimientos.filter(interno=False, tipo="cambio_estado")
         self.assertTrue(visibles.filter(mensaje__contains="mañana").exists())
-        self.assertFalse(any("a@x.co" in m.to for m in mail.outbox))
+        # Al recepcionar, el cliente recibe «Su solicitud está en proceso» con lo que se le escribió
+        al_cliente = [m for m in mail.outbox if "a@x.co" in m.to]
+        self.assertEqual(len(al_cliente), 1)
+        self.assertIn("Su solicitud está en proceso", al_cliente[0].subject)
+        self.assertIn("Iremos mañana a las 9 a.m.", al_cliente[0].body)
         self.assertTrue(any("ag@x.co" in m.to for m in mail.outbox))  # aviso al encargado
 
     def test_nota_interna_no_notifica_al_cliente(self):
@@ -666,6 +671,8 @@ class FallasYRestriccionesTests(BaseTickets):
         self.client.post(reverse("nuevo_ticket"), self.datos_radicacion(contacto_email="portero@a.co, jefe@a.co"))
         t = Ticket.objects.get()
         self.assertEqual(t.correos_respuesta, ["portero@a.co", "jefe@a.co"])
+        from . import notificaciones
+        notificaciones.actualizacion_para_cliente(t, t.cambiar_estado(E.RECEPCIONADO, self.supervisor, "Recibimos su solicitud: x"))
         destinatarios = {d for m in mail.outbox for d in m.to + m.cc}
         self.assertTrue({"portero@a.co", "jefe@a.co"} <= destinatarios)
 
@@ -678,6 +685,8 @@ class FallasYRestriccionesTests(BaseTickets):
             contacto_email="portero@a.co", contacto_copias="jefe@a.co; PORTERO@a.co; compras@a.co"))
         t = Ticket.objects.get()
         self.assertEqual(t.correos_respuesta, ["portero@a.co", "jefe@a.co", "compras@a.co"])
+        from . import notificaciones
+        notificaciones.actualizacion_para_cliente(t, t.cambiar_estado(E.RECEPCIONADO, self.supervisor, "Recibimos su solicitud: x"))
         al_cliente = next(m for m in mail.outbox if "portero@a.co" in m.to)
         self.assertEqual(al_cliente.to, ["portero@a.co"])
         self.assertTrue({"jefe@a.co", "compras@a.co"} <= set(al_cliente.cc))
@@ -822,7 +831,9 @@ class ActaEnPlataformaTests(ActaBase):
         self.assertEqual(self.ticket.estado, E.VISITA_EJECUTADA)
         self.assertTrue(self.ticket.seguimientos.filter(interno=False, mensaje__contains="100001").exists())
         destinatarios = {d for m in mail.outbox for d in m.to + m.cc}
-        self.assertTrue({"otro@a.co", "portero@a.co"} <= destinatarios)
+        # 09/12/2026: el acta es de uso interno; no se le envía al cliente ni a correos externos
+        self.assertFalse({"otro@a.co", "portero@a.co"} & destinatarios)
+        self.assertIn("soporte@janotec.test", destinatarios)
         # Segunda acta: siguiente número
         self.client.post(reverse("acta_nueva", args=[self.ticket.radicado]), self.datos_acta(marcar_resuelto=""))
         self.assertEqual(ActaSoporte.objects.filter(ticket=self.ticket).count(), 2)
@@ -906,7 +917,11 @@ class CierreAutomaticoTests(BaseTickets):
         seg = vencido.seguimientos.filter(estado_nuevo=E.CERRADO).get()
         self.assertIsNone(seg.autor)
         self.assertIn("automáticamente", seg.mensaje)
-        self.assertFalse(any("contacto@a.co" in m.to for m in mail.outbox))
+        # 09/12/2026: al cerrar, el cliente recibe el aviso con las estrellas para calificar
+        cierre = [m for m in mail.outbox if "contacto@a.co" in m.to]
+        self.assertEqual(len(cierre), 1)
+        self.assertIn("Su solicitud fue cerrada", cierre[0].subject)
+        self.assertIn("Califique nuestra atención", cierre[0].body)
 
     def test_red_de_seguridad_al_abrir_la_plataforma(self):
         t = self.resuelto_hace(4)
@@ -1092,7 +1107,10 @@ class RecepcionTests(BaseTickets):
         self.client.post(reverse("recepcionar", args=[t.radicado]))
         t.refresh_from_db()
         self.assertEqual(t.estado, E.RECEPCIONADO)
-        self.assertFalse(any("portero@a.co" in m.to for m in mail.outbox))
+        recibidos = [m for m in mail.outbox if "portero@a.co" in m.to]
+        self.assertEqual(len(recibidos), 1)  # 09/12/2026: el primer correo del cliente es al recepcionar
+        self.assertIn(t.radicado, recibidos[0].subject)
+        self.assertIn("Consultar mi solicitud", recibidos[0].body)
         self.assertIn(t, Ticket.objects.filter(estado__in=Ticket.ESTADOS_PROGRAMABLES))
         # El técnico y el cliente no recepcionan
         otro = self.crear_ticket(asignado_a=self.agente)
@@ -1293,7 +1311,7 @@ class ConsultaSinUsuarioTests(BaseTickets):
         from .consulta import enlace_consulta
         mail.outbox.clear()
         from . import notificaciones
-        notificaciones.ticket_creado(self.t)
+        notificaciones.actualizacion_para_cliente(self.t, self.t.cambiar_estado(E.RECEPCIONADO, None, "Recibimos su solicitud: x"))
         enlace = enlace_consulta(self.t)
         self.assertTrue(any(enlace in m.body for m in mail.outbox))
         ruta = enlace.split("://", 1)[-1].split("/", 1)[-1]
@@ -1568,9 +1586,9 @@ class CorreoEnFaseDePruebasTests(BaseTickets):
 
 
 class TresCorreosAlClienteTests(BaseTickets):
-    """Los cambios de estado no le llegan al cliente por correo (tampoco «en proceso» ni «cerrada»)."""
+    """09/12/2026: de los cambios de estado, al cliente solo le llegan «en proceso» (al recepcionar) y «cerrada»."""
 
-    def test_ningun_cambio_de_estado_le_llega(self):
+    def test_solo_recepcion_y_cierre_le_llegan(self):
         from . import notificaciones
         t = self.crear_ticket(contacto_email="portero@a.co", impacto="media")
         recibidos = {}
@@ -1579,7 +1597,28 @@ class TresCorreosAlClienteTests(BaseTickets):
             mail.outbox.clear()
             notificaciones.actualizacion_para_cliente(t, t.cambiar_estado(estado, self.supervisor, "Cambio"))
             recibidos[estado] = [m.subject for m in mail.outbox if "portero@a.co" in m.to]
-        self.assertEqual({e for e, asuntos in recibidos.items() if asuntos}, set())
+        self.assertEqual({e for e, asuntos in recibidos.items() if asuntos}, {E.RECEPCIONADO, E.CERRADO})
+
+    def test_lo_escrito_antes_de_recepcionar_llega_en_el_correo_de_recepcion(self):
+        from . import notificaciones
+        from .models import Seguimiento
+        t = self.crear_ticket(contacto_email="portero@a.co")
+        mail.outbox.clear()
+        seg = Seguimiento.objects.create(ticket=t, autor=self.supervisor, tipo=Seguimiento.Tipo.COMENTARIO,
+                                         mensaje="Necesitamos la clave del DVR")
+        notificaciones.actualizacion_para_cliente(t, seg)
+        self.assertFalse(any("portero@a.co" in m.to for m in mail.outbox))  # aún sin recepcionar: no sale aparte
+        notificaciones.actualizacion_para_cliente(t, t.cambiar_estado(E.RECEPCIONADO, self.supervisor, "Recibimos su solicitud: x"))
+        recepcion = [m for m in mail.outbox if "portero@a.co" in m.to]
+        self.assertEqual(len(recepcion), 1)
+        self.assertIn("Necesitamos la clave del DVR", recepcion[0].body)
+
+    def test_volver_a_recepcionado_no_repite_el_correo(self):
+        from . import notificaciones
+        t = self.crear_ticket(contacto_email="portero@a.co", estado=E.EN_INVENTARIO)
+        mail.outbox.clear()
+        notificaciones.actualizacion_para_cliente(t, t.cambiar_estado(E.RECEPCIONADO, self.supervisor, "Listo"))
+        self.assertFalse(any("portero@a.co" in m.to for m in mail.outbox))
 
     def test_una_respuesta_escrita_al_cliente_si_le_llega(self):
         from . import notificaciones
@@ -1801,8 +1840,8 @@ class ActaSinProgramarTests(ActaBase):
         acta = ActaSoporte.objects.get(ticket=None, empresa=self.emp_a)
         self.assertEqual((acta.sede, acta.tecnico), (self.sede_a, self.agente))
         self.assertEqual(self.ticket.actas.count(), 0)
-        # Copia al cliente y aviso al coordinador
-        self.assertTrue(any("otro@a.co" in m.to for m in mail.outbox))
+        # 09/12/2026: el acta es de uso interno (no le llega al correo externo) y se avisa al coordinador
+        self.assertFalse(any("otro@a.co" in m.to + m.cc for m in mail.outbox))
         self.assertTrue(any("Trabajo no programado" in m.subject and "soporte@janotec.test" in m.to for m in mail.outbox))
         self.assertContains(self.client.get(reverse("actas_lista")), "No programado")
 
