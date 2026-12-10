@@ -14,6 +14,7 @@ urlpatterns = [
     path("", views.inicio, name="inicio"),
     path("mi-dia/", views.mi_dia, name="mi_dia"),
     path("area/<slug:clave>/", views.area, name="area"),
+    path("area/<slug:clave>/pendientes/<slug:grupo>/", views.area_pendientes, name="area_pendientes"),
     path("consulta/", consulta.consulta, name="consulta"),
     path("consulta/<str:firma>/", consulta.consulta_token, name="consulta_token"),
     path("calificar/<str:firma>/", calificacion.calificar_correo, name="calificar_correo"),

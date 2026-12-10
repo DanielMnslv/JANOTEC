@@ -2151,5 +2151,36 @@ def area(request, clave):
     alertas.revisar_si_toca()
     sin_respuesta.revisar_si_toca()
     grupos = agenda.pendientes_del_area(request.user, clave, [a["area"] for a in contexto["menu"]["areas"]])
-    datos.update(grupos=grupos, total_pendientes=sum(len(g["items"]) for g in grupos))
+    # 10/12/2026: los pendientes no van en una lista larga al final: los que no tienen ya su tarjeta (visitas sin
+    # acta, autorizaciones del cliente, devueltos…) son una tarjeta más, con su número; al abrirla se ve la lista
+    tarjetas = [{"nombre": g["titulo"], "icono": g["icono"], "descripcion": g["ayuda"], "contador": len(g["items"]),
+                 "contador_clase": "danger" if g["urgentes"] else "warning", "contador_ayuda": "por atender",
+                 "url": reverse("area_pendientes", args=[clave, g["clave"]])}
+                for g in grupos if g["items"] and g["clave"] not in PENDIENTES_CON_TARJETA]
+    if tarjetas:
+        datos["secciones"].insert(1 if datos["secciones"] and datos["secciones"][0]["pasos"] else 0,
+                                  {"titulo": "Requieren atención", "tarjetas": tarjetas, "pasos": False})
+    datos["total"] = datos["area"]["contador"] + sum(t["contador"] for t in tarjetas)
     return render(request, "tickets/area.html", datos)
+
+
+# Pendientes que ya tienen su tarjeta en el área (no se repiten como tarjeta aparte)
+PENDIENTES_CON_TARJETA = {"recepcionar", "programar", "visitas", "por_aprobar"}
+
+
+@login_required
+def area_pendientes(request, clave, grupo):
+    """La lista de una tarjeta de pendientes del área (p. ej. «Visitas pasadas sin acta»), cada uno con su botón."""
+    from . import menu
+    from .context_processors import empresa
+
+    contexto = empresa(request)
+    datos = menu.tarjetas_area(contexto["menu"], clave)
+    if datos is None:
+        raise Http404("Esta área no está en su menú.")
+    grupos = [g for g in agenda.pendientes_del_area(request.user, clave, [a["area"] for a in contexto["menu"]["areas"]])
+              if g["clave"] == grupo]
+    if not grupos:
+        messages.info(request, "No hay pendientes de ese tipo: todo al día.")
+        return redirect("area", clave=clave)
+    return render(request, "tickets/area_pendientes.html", {"area": datos["area"], "grupo": grupos[0], "grupos": grupos})

@@ -75,10 +75,9 @@ class MiDiaTests(Base):
         self.assertNotIn("Por recepcionar", html)
         # En Gestión: la tarjeta «Por aprobar» con su número y, abajo, la lista con el botón de cada uno
         r = self.client.get(reverse("area", args=["gestion"]))
-        tarjeta = next(t for s in r.context["secciones"] for t in s["tarjetas"] if t.nombre == "Por aprobar")
+        tarjeta = next(t for s in r.context["secciones"] for t in s["tarjetas"] if getattr(t, "nombre", "") == "Por aprobar")
         self.assertEqual(tarjeta.contador, 2)
-        self.assertContains(r, f"Informe {t.radicado}")
-        self.assertContains(r, 'id="por_aprobar"')
+        self.assertContains(self.client.get(tarjeta.url), f"Informe {t.radicado}")
 
     def test_coordinacion_ve_lo_suyo_y_no_lo_de_direccion(self):
         nuevo = self.ticket()

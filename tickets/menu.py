@@ -456,7 +456,7 @@ def _areas(propios, request):
                 if _pendiente(x) and x.contador_clase == "danger":
                     a["clase"] = "danger"
     coincidencia = getattr(request, "resolver_match", None)
-    if coincidencia and coincidencia.url_name == "area":
+    if coincidencia and coincidencia.url_name in ("area", "area_pendientes"):
         for a in areas.values():
             a["activo"] = a["area"] == coincidencia.kwargs.get("clave")
     return list(areas.values())
@@ -498,7 +498,7 @@ def construir(request, datos):
         propios = grupos
     gestion = next((g for g in propios if g.area == "gestion"), None)
     if gestion and request.user.es_direccion:  # 10/12/2026: lo que espera la firma de dirección (antes en «Mi día»)
-        gestion.enlaces.insert(0, Enlace("Por aprobar", reverse("area", args=["gestion"]) + "#por_aprobar", "bi-patch-check",
+        gestion.enlaces.insert(0, Enlace("Por aprobar", reverse("area_pendientes", args=["gestion", "por_aprobar"]), "bi-patch-check",
                                          contador=datos.get("por_aprobar_total", 0), contador_clase="danger",
                                          contador_ayuda="esperan su firma"))
     abierto = next((g for g in propios if g.activo), propios[0] if propios else None)

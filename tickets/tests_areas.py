@@ -44,7 +44,21 @@ class PendientesEnElAreaTests(BaseMiDia):
         t = self.ticket()
         self.client.force_login(self.coord)
         r = self.client.get(reverse("area", args=["tecnica"]))
-        self.assertContains(r, "Pendientes de hoy")
-        self.assertContains(r, t.radicado)
-        self.assertContains(r, reverse("recepcionar", args=[t.radicado]))
-        self.assertNotContains(self.client.get(reverse("area", args=["gestion"])), t.radicado)
+        self.assertNotContains(r, t.radicado)  # 10/12/2026: sin lista larga; «Por recepcionar» ya es la tarjeta 1
+        self.assertGreaterEqual(r.context["total"], 1)
+        # Lo que no tiene tarjeta propia (p. ej. visitas pasadas sin acta) sale como tarjeta con su lista aparte
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from cronograma.models import Actividad
+
+        t2 = self.ticket(estado="en_cronograma")
+        Actividad.objects.create(ticket=t2, fecha=timezone.localdate() - timedelta(days=3), hora_inicio="08:00",
+                                 hora_fin="12:00", cliente="X", actividad="x")
+        r = self.client.get(reverse("area", args=["tecnica"]))
+        tarjeta = next(t for s in r.context["secciones"] for t in s["tarjetas"] if getattr(t, "get", None) and t["nombre"] == "Visitas pasadas sin acta")
+        self.assertEqual(tarjeta["contador"], 1)
+        lista = self.client.get(tarjeta["url"])
+        self.assertContains(lista, t2.radicado)
+        self.assertContains(lista, 'class="migas-area')

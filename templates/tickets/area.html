@@ -6,7 +6,7 @@
   <span class="area-icono"><i class="bi {{ area.icono }}" aria-hidden="true"></i></span>
   <div>
     <h1 class="h3 page-title mb-0">{{ area.titulo }}</h1>
-    <p class="text-muted-jn mb-0">{% if area.contador %}Tiene <b>{{ area.contador }}</b> pendiente{{ area.contador|pluralize }} en el área. Empiece por los marcados en rojo.{% else %}No hay pendientes en el área.{% endif %}</p>
+    <p class="text-muted-jn mb-0">{% if total %}Tiene <b>{{ total }}</b> pendiente{{ total|pluralize }} en el área. Empiece por las tarjetas marcadas en rojo.{% else %}No hay pendientes en el área.{% endif %}</p>
   </div>
 </div>
 {% for s in secciones %}
@@ -31,12 +31,4 @@
     {% endfor %}
   </div>
 {% endfor %}
-{% if grupos %}{# Lo que antes estaba en «Mi día» para esta área: cada pendiente con el botón de su siguiente paso #}
-  <h2 class="area-seccion" id="pendientes">Pendientes de hoy{% if total_pendientes %} · {{ total_pendientes }}{% endif %}</h2>
-  {% if total_pendientes %}
-    {% include "tickets/_pendientes_grupos.html" %}
-  {% else %}
-    <div class="card text-center py-4 mb-4 text-muted-jn"><div><i class="bi bi-check2-circle"></i> Todo al día en esta área.</div></div>
-  {% endif %}
-{% endif %}
 {% endblock %}

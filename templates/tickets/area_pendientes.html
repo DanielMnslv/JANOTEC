@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block titulo %}{{ grupo.titulo }} · {{ area.titulo }}{% endblock %}
+{% block contenido %}
+{# Una tarjeta de pendientes del área abierta: la lista, cada uno con el botón de su siguiente paso (10/12/2026) #}
+<div class="d-flex align-items-center gap-3 mb-3">
+  <span class="area-icono"><i class="bi {{ grupo.icono }}" aria-hidden="true"></i></span>
+  <div>
+    <h1 class="h3 page-title mb-0">{{ grupo.titulo }} <span class="badge text-bg-{% if grupo.urgentes %}danger{% else %}warning{% endif %} align-middle fs-6">{{ grupo.items|length }}</span></h1>
+    {% if grupo.ayuda %}<p class="text-muted-jn mb-0">{{ grupo.ayuda }}</p>{% endif %}
+  </div>
+</div>
+{% include "tickets/_pendientes_grupos.html" with sin_encabezado=True %}
+{% if grupo.ver_todo %}<a class="small" href="{{ grupo.ver_todo }}">Ver la bandeja completa <i class="bi bi-arrow-right"></i></a>{% endif %}
+{% endblock %}
