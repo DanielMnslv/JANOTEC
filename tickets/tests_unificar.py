@@ -66,6 +66,19 @@ class UnificarClientesTests(BaseTickets):
         self.assertEqual(self.usuario.empresa, self.bio)
         self.assertEqual(Ticket.objects.get(pk=self.t2.pk).empresa, self.bio)
 
+    def test_sede_con_el_mismo_nombre_exacto_no_choca(self):
+        # En MySQL «BIOAGRICOLA BODEGA…» y «Bioagrícola Bodega…» cuentan como el mismo nombre: las que llegan se
+        # marcan un momento para no chocar antes de juntarse (aquí con el nombre idéntico)
+        Sede.objects.create(empresa=self.bio2, nombre="Bioagrícola Estero", abonado="6213")
+        Sede.objects.create(empresa=self.bio2, nombre="Pert Almacen", abonado="9999")
+        plan = unificar.plan_clientes(self.bio, [self.bio2])
+        grupos = [[x.pk for x in g] for g in plan["grupos"] if g[0].nombre != "Pert Almacen"]
+        unificar.unificar_clientes(self.bio, [self.bio2], grupos)
+        nombres = sorted(self.bio.sedes.values_list("nombre", flat=True))
+        self.assertEqual(nombres.count("Bioagrícola Estero"), 1)
+        self.assertIn("Pert Almacen (2)", nombres)  # no se juntó (se desmarcó): queda aparte, sin chocar
+        self.assertFalse(any("·" in n for n in nombres))
+
     def test_desmarcar_un_grupo_lo_deja_separado(self):
         plan = unificar.plan_clientes(self.bio, [self.bio2])
         grupos = [[s.pk for s in g] for g in plan["grupos"] if g[0].pk != self.almacen.pk]

@@ -164,20 +164,21 @@ def unificar_clientes(destino, origenes, grupos=None):
                 origen.save(update_fields=[campo])
         destino.activa = destino.activa or origen.activa
         destino.save()
-        # Sedes con el mismo nombre exacto que una del destino se renombran un momento (se juntan enseguida)
-        nombres = set(destino.sedes.values_list("nombre", flat=True))
+        # Las sedes que llegan se marcan un momento con «·id»: MySQL compara nombres sin mayúsculas ni tildes
+        # («BIOAGRICOLA BODEGA…» = «Bioagrícola Bodega…») y chocarían con las del destino antes de juntarse
         for s in origen.sedes.all():
-            if s.nombre in nombres:
-                s.nombre = f"{s.nombre} ·{s.pk}"
-                s.save(update_fields=["nombre"])
+            s.nombre = f"{s.nombre[:140]} ·{s.pk}"
+            s.save(update_fields=["nombre"])
         _reasignar(origen, destino)
         origen.delete()
     juntadas = unificar_sedes_repetidas(destino, grupos)
-    for s in destino.sedes.filter(nombre__regex=r" ·[0-9]+$"):  # las renombradas que no se juntaron
+    for s in destino.sedes.filter(nombre__regex=r" ·[0-9]+$"):  # las que llegaron y no se juntaron
         base = re.sub(r" ·\d+$", "", s.nombre)
-        if not destino.sedes.filter(nombre=base).exists():
-            s.nombre = base
-            s.save(update_fields=["nombre"])
+        for nombre in (base, f"{base} (2)", f"{base} (3)"):
+            if not destino.sedes.filter(nombre=nombre).exclude(pk=s.pk).exists():
+                s.nombre = nombre
+                s.save(update_fields=["nombre"])
+                break
     return {"clientes": len(plan["origenes"]), "sedes_juntadas": juntadas}
 
 
