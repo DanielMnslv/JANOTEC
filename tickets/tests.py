@@ -1407,6 +1407,12 @@ class ActaDelTecnicoAsignadoTests(BaseTickets):
         opciones = [v for v, _ in self.client.get(t.get_absolute_url()).context["form_gestion"].fields["estado"].choices]
         self.assertIn("en_proceso", opciones)  # el coordinador lo pasa a comercial (con traspaso real)
         self.assertNotIn("propuesta_enviada", opciones)
+        # 10/12/2026: «En cronograma» no se elige a mano: lo pone el cronograma al programar la visita
+        self.assertNotIn("en_cronograma", opciones)
+        r = self.client.post(reverse("gestionar", args=[t.radicado]), {
+            "estado": "en_cronograma", "prioridad": t.prioridad, "visibilidad": "interno", "mensaje": "x"})
+        t.refresh_from_db()
+        self.assertEqual(t.estado, E.RECEPCIONADO)
 
     def test_coordinador_pasa_a_gestion_comercial_de_verdad(self):
         t = self.crear_ticket(estado=E.INFORME, asignado_a=self.agente, impacto="media", contacto_email="portero@a.co")

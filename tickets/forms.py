@@ -767,6 +767,10 @@ class GestionForm(BootstrapMixin, forms.Form):
             # Paso a paso: solo los cambios que tienen sentido desde el estado actual (lo demás, con «Omitir paso»)
             from .pasos import SIGUIENTES
             validos = SIGUIENTES.get(ticket.estado, set()) | {ticket.estado}
+            # 10/12/2026: «En cronograma» solo lo pone el cronograma al programar la visita; elegido a mano, el ticket
+            # decía estar en cronograma sin tener visita y desaparecía de «Tickets por programar»
+            if ticket.estado not in (Ticket.Estado.EN_CRONOGRAMA, Ticket.Estado.AUTORIZADO):
+                validos -= {Ticket.Estado.EN_CRONOGRAMA, Ticket.Estado.AUTORIZADO}
             self.fields["estado"].choices = [
                 (v, "En gestión comercial (pasa al área comercial)" if v == Ticket.Estado.EN_PROCESO and v != ticket.estado else l)
                 for v, l in Ticket.Estado.choices if v not in comerciales and v in validos]
