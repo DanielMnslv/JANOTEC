@@ -135,6 +135,8 @@ class Actividad(models.Model):
     ticket = models.ForeignKey("tickets.Ticket", on_delete=models.SET_NULL, null=True, blank=True,
                                related_name="actividades")
     fecha = models.DateField()
+    # 10/12/2026: una misma visita puede durar varios días (p. ej. lunes y martes): se ve en cada día del cronograma
+    fecha_hasta = models.DateField("hasta (si dura varios días)", null=True, blank=True)
     hora_inicio = models.TimeField("inicio")
     hora_fin = models.TimeField("fin")
     cliente = models.CharField(max_length=200)
@@ -203,11 +205,42 @@ class Actividad(models.Model):
     def lunes_de(dia):
         return dia - timedelta(days=dia.weekday())
 
+    @property
+    def ultimo_dia(self):
+        return self.fecha_hasta if self.fecha_hasta and self.fecha_hasta > self.fecha else self.fecha
+
+    @property
+    def varios_dias(self):
+        return self.ultimo_dia > self.fecha
+
+    @property
+    def total_dias(self):
+        return (self.ultimo_dia - self.fecha).days + 1
+
+    def dias(self):
+        return [self.fecha + timedelta(days=i) for i in range(self.total_dias)]
+
+    @staticmethod
+    def q_entre(desde, hasta):
+        """Las actividades que tocan algún día entre ``desde`` y ``hasta`` (también las de varios días que empezaron antes)."""
+        return models.Q(fecha__lte=hasta) & (models.Q(fecha__gte=desde) | models.Q(fecha_hasta__gte=desde))
+
+    @staticmethod
+    def q_desde(dia):
+        """Las que aún tienen algún día desde ``dia`` en adelante."""
+        return models.Q(fecha__gte=dia) | models.Q(fecha_hasta__gte=dia)
+
     def calcular_choque(self):
         """Explica si el horario cae cuando el cliente no puede recibir la atención, o cuando el experto SST
         ya tiene otra actividad a esa hora (no puede estar en dos sitios)."""
-        choque = (self.ticket.choque_con_restricciones(self.inicio, self.fin) if self.ticket_id
-                  else fuera_de_horario(self.inicio, self.fin))
+        choque = ""
+        for dia in self.dias():  # cada día de la visita se revisa contra la disponibilidad del cliente
+            inicio = timezone.make_aware(datetime.combine(dia, self.hora_inicio))
+            fin = timezone.make_aware(datetime.combine(dia, self.hora_fin))
+            choque = (self.ticket.choque_con_restricciones(inicio, fin) if self.ticket_id
+                      else fuera_de_horario(inicio, fin))
+            if choque:
+                break
         if not choque and self.sst:
             otra = self.cruce_sst()
             if otra:
@@ -218,8 +251,8 @@ class Actividad(models.Model):
 
     def cruce_sst(self):
         """La otra actividad con SST que se cruza en el mismo horario (misma persona HSE, o sin persona definida)."""
-        otras = Actividad.objects.filter(fecha=self.fecha, sst=True, hora_inicio__lt=self.hora_fin,
-                                         hora_fin__gt=self.hora_inicio).exclude(pk=self.pk)
+        otras = Actividad.objects.filter(Actividad.q_entre(self.fecha, self.ultimo_dia), sst=True,
+                                         hora_inicio__lt=self.hora_fin, hora_fin__gt=self.hora_inicio).exclude(pk=self.pk)
         if self.sst_persona:
             otras = otras.filter(models.Q(sst_persona__iexact=self.sst_persona) | models.Q(sst_persona=""))
         return otras.first()

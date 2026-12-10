@@ -1,0 +1,85 @@
+"""10/12/2026: una visita que dura varios días (lunes y martes; viernes y sábado) se ve en cada uno de sus días."""
+from datetime import timedelta
+
+from django.urls import reverse
+
+from . import herramientas, servicios
+from .models import Actividad, EnlaceCronograma
+from .tests import BaseCronograma, proximo
+
+
+class VariosDiasTests(BaseCronograma):
+    def setUp(self):
+        super().setUp()
+        self.lunes = proximo(0)
+        self.martes = self.lunes + timedelta(days=1)
+
+    def programar_dos_dias(self, **extra):
+        return self.programar(self.lunes, fecha_hasta=self.martes.isoformat(), **extra)
+
+    def test_se_ve_en_los_dos_dias_del_tablero_y_la_tabla(self):
+        self.programar_dos_dias()
+        a = Actividad.objects.get()
+        self.assertEqual(a.fecha_hasta, self.martes)
+        self.assertEqual((a.total_dias, a.varios_dias), (2, True))
+        r = self.client.get(reverse("cronograma:semana") + f"?d={self.lunes:%Y-%m-%d}&vista=tablero")
+        self.assertEqual(r.context["total"], 1)  # una sola actividad…
+        dias = {d["fecha"]: d["actividades"] for d in r.context["dias"]}
+        self.assertEqual([x.pk for x in dias[self.lunes]], [a.pk])
+        self.assertEqual([x.pk for x in dias[self.martes]], [a.pk])  # …que también aparece el martes
+        self.assertTrue(dias[self.martes][0].continuacion)
+        self.assertContains(r, "Día 2 de 2")
+        r = self.client.get(reverse("cronograma:semana") + f"?d={self.lunes:%Y-%m-%d}")
+        self.assertContains(r, "Día 1 de 2")
+        self.assertContains(r, "Día 2 de 2")
+
+    def test_visor_compartido_y_pdf(self):
+        self.programar_dos_dias()
+        enlace = EnlaceCronograma.objects.create(creado_por=self.coord)
+        r = self.client.get(reverse("cronograma:compartido", args=[enlace.token]) + f"?d={self.lunes:%Y-%m-%d}")
+        self.assertEqual(len(r.context["actividades"]), 2)
+        self.assertContains(r, "Día 2 de 2")
+        nombre, contenido = herramientas.pdf_semana(self.lunes)
+        self.assertTrue(contenido.startswith(b"%PDF"))
+
+    def test_la_que_cruza_de_semana_se_ve_en_la_siguiente(self):
+        domingo = self.lunes - timedelta(days=1)
+        viernes = self.lunes - timedelta(days=3)
+        self.programar(viernes, fecha_hasta=self.lunes.isoformat())
+        a = Actividad.objects.get()
+        self.assertEqual(a.total_dias, 4)
+        r = self.client.get(reverse("cronograma:semana") + f"?d={self.lunes:%Y-%m-%d}&vista=tablero")
+        dias = {d["fecha"]: d["actividades"] for d in r.context["dias"]}
+        self.assertEqual(dias[self.lunes][0].dia_numero, 4)
+        self.assertTrue(domingo)
+
+    def test_validaciones_y_un_solo_dia(self):
+        r = self.programar(self.martes, fecha_hasta=self.lunes.isoformat())
+        self.assertContains(r, "no puede ser antes del primero")
+        self.assertFalse(Actividad.objects.exists())
+        self.programar(self.lunes, fecha_hasta=self.lunes.isoformat())
+        self.assertIsNone(Actividad.objects.get().fecha_hasta)
+
+    def test_texto_cuando_y_vehiculo_por_defecto_todos_los_dias(self):
+        self.programar_dos_dias(vehiculo="on", vehiculo_placa="JSN758", vehiculo_conductor=self.tec2.pk,
+                                vehiculo_hora_salida="07:00")
+        a = Actividad.objects.get()
+        self.assertEqual(a.vehiculo_hasta, self.martes)
+        texto = servicios.cuando(a)
+        self.assertIn(" al martes", texto)
+        self.assertIn("cada día", texto)
+
+    def test_mover_corre_todos_los_dias(self):
+        self.programar_dos_dias()
+        a = Actividad.objects.get()
+        jueves = self.lunes + timedelta(days=3)
+        self.client.post(reverse("cronograma:mover", args=[a.pk]), {"fecha": jueves.isoformat()},
+                         content_type="application/json")
+        a.refresh_from_db()
+        self.assertEqual((a.fecha, a.fecha_hasta), (jueves, jueves + timedelta(days=1)))
+
+    def test_el_cliente_que_no_puede_el_segundo_dia_queda_en_rojo(self):
+        # El cliente no puede los viernes en la tarde: visita de jueves a viernes en la tarde
+        jueves = self.lunes + timedelta(days=3)
+        self.programar(jueves, inicio="14:00", fin="17:00", fecha_hasta=(jueves + timedelta(days=1)).isoformat())
+        self.assertTrue(Actividad.objects.get().choque)

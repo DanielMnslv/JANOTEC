@@ -135,7 +135,7 @@ def coordinacion(usuario):
     hoy, ahora = timezone.localdate(), timezone.now()
     A = Actividad.Autorizacion
     items = []
-    for a in (f.tickets(Actividad.objects.filter(fecha__gte=hoy, ticket__isnull=False), "ticket__")
+    for a in (f.tickets(Actividad.objects.filter(Actividad.q_desde(hoy), ticket__isnull=False), "ticket__")
               .exclude(ticket__empresa__es_del_grupo=True).select_related("ticket__empresa").order_by("fecha", "hora_inicio")):
         cuando = f"{a.fecha:%d/%m} {a.hora_inicio:%H:%M}"
         url = reverse("cronograma:semana") + f"?d={a.fecha:%Y-%m-%d}"
@@ -235,7 +235,8 @@ def _visitas_sin_acta(usuario, tecnico=None):
 
     hoy = timezone.localdate()
     qs = _Filtro(usuario).tickets(Actividad.objects.filter(
-        fecha__lt=hoy, fecha__gte=hoy - timedelta(days=30), ticket__estado__in=[E.EN_CRONOGRAMA, E.AUTORIZADO]), "ticket__")
+        fecha__lt=hoy, fecha__gte=hoy - timedelta(days=30), ticket__estado__in=[E.EN_CRONOGRAMA, E.AUTORIZADO])
+        .exclude(fecha_hasta__gte=hoy), "ticket__")  # la de varios días pide el acta cuando termina
     if tecnico is not None:
         qs = qs.filter(encargados=tecnico)
     items = []
@@ -255,10 +256,13 @@ def tecnico(usuario):
     from inventario.models import ActaEntrega
 
     hoy = timezone.localdate()
-    visitas = (Actividad.objects.filter(encargados=usuario, fecha__gte=hoy, fecha__lte=hoy + timedelta(days=6))
+    from cronograma.semanal import por_dias
+
+    visitas = (Actividad.objects.filter(Actividad.q_entre(hoy, hoy + timedelta(days=6)), encargados=usuario).distinct()
                .select_related("ticket__empresa").order_by("fecha", "hora_inicio"))
     items = []
-    for a in visitas:
+    for a in por_dias(visitas, hoy, hoy + timedelta(days=6)):  # la visita de varios días sale en cada uno
+        a.fecha = a.dia
         dia = "Hoy" if a.fecha == hoy else ("Mañana" if a.fecha == hoy + timedelta(days=1) else f"{a.fecha:%d/%m}")
         titulo = f"{dia} {a.hora_inicio:%H:%M} · {a.ticket.radicado if a.ticket_id else a.cliente}"
         detalle = f"{a.cliente}{' · ' + a.sede if a.sede else ''} · {a.actividad[:90]}"

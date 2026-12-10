@@ -5,9 +5,9 @@
       <thead><tr><th>#</th><th>Fecha</th><th>Inicio</th><th>Fin</th><th>Cliente</th><th>Sede</th><th>Actividad</th><th>Tipo</th><th>Personal técnico encargado</th><th>Insumos y equipos</th><th>Notificar a</th>{% if editable %}<th class="no-imprimir"></th>{% endif %}</tr></thead>
       <tbody>
       {% for a in todas %}
-        <tr class="{% if a.en_rojo %}table-danger{% elif a.es_interna %}fila-interna{% endif %}">
+        <tr class="{% if a.en_rojo %}table-danger{% elif a.es_interna %}fila-interna{% endif %}{% if a.continuacion %} fila-continuacion{% endif %}">
           <td class="text-muted-jn">{{ forloop.counter }}</td>
-          <td class="text-nowrap"><span class="badge dia-{{ a.fecha|date:'w' }}">{{ a.fecha|date:"D"|upper }}</span> {{ a.fecha|date:"d/m" }}</td>
+          <td class="text-nowrap"><span class="badge dia-{{ a.dia|date:'w' }}">{{ a.dia|date:"D"|upper }}</span> {{ a.dia|date:"d/m" }}{% if a.varios_dias %}<div class="small fw-semibold text-primary" title="Misma visita del {{ a.fecha|date:'d/m' }} al {{ a.ultimo_dia|date:'d/m' }}"><i class="bi bi-calendar-range"></i> Día {{ a.dia_numero }} de {{ a.total_dias }}</div>{% endif %}</td>
           <td class="text-nowrap">{{ a.hora_inicio|time:"H:i" }}</td>
           <td class="text-nowrap">{{ a.hora_fin|time:"H:i" }}</td>
           <td><strong>{{ a.cliente }}</strong>{% if a.ticket %}<div><a class="radicado small" href="{{ a.ticket.get_absolute_url }}">{{ a.ticket.radicado }}</a></div>{% endif %}</td>

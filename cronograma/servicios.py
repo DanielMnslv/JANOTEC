@@ -24,10 +24,14 @@ DIAS_VALIDEZ_ENLACE = 30
 
 
 def cuando(actividad):
-    """«viernes, 24 de octubre de 2026, de 8:00 a. m. a 12:00 m.»"""
+    """«viernes, 24 de octubre de 2026, de 8:00 a. m. a 12:00 m.»; si dura varios días:
+    «lunes, 14 de diciembre de 2026 al martes, 15 de diciembre de 2026, de 9:00 a. m. a 5:00 p. m.»"""
     from .semanal import fecha_larga, hora_corta
 
-    return f"{fecha_larga(actividad.fecha)}, de {hora_corta(actividad.hora_inicio)} a {hora_corta(actividad.hora_fin)}"
+    dias = (f"{fecha_larga(actividad.fecha)} al {fecha_larga(actividad.ultimo_dia)}" if actividad.varios_dias
+            else fecha_larga(actividad.fecha))
+    horario = "cada día " if actividad.varios_dias else ""
+    return f"{dias}, {horario}de {hora_corta(actividad.hora_inicio)} a {hora_corta(actividad.hora_fin)}"
 
 
 def _seguimiento(ticket, autor, mensaje, interno=False):

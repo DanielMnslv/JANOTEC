@@ -81,7 +81,8 @@
           <div class="dia-titulo"><span>{{ d.nombre }}</span> <span class="text-muted-jn">{{ d.fecha|date:"j/m" }}</span></div>
           <div class="dia-actividades">
             {% for a in d.actividades %}
-              <div class="actividad tipo-{{ a.tipo }}{% if a.en_rojo %} en-rojo{% endif %}"{% if editable %} draggable="true" data-actividad="{{ a.pk }}"{% endif %}>
+              <div class="actividad tipo-{{ a.tipo }}{% if a.en_rojo %} en-rojo{% endif %}{% if a.continuacion %} continuacion{% endif %}"{% if editable and not a.continuacion %} draggable="true" data-actividad="{{ a.pk }}"{% endif %}>
+                {% if a.varios_dias %}<div class="dias-visita"><i class="bi bi-calendar-range"></i> Día {{ a.dia_numero }} de {{ a.total_dias }} · {{ a.fecha|date:"D j" }} al {{ a.ultimo_dia|date:"D j" }}{% if a.continuacion %} <span class="fw-normal">(continúa)</span>{% endif %}</div>{% endif %}
                 <div class="d-flex justify-content-between align-items-start gap-1">
                   <span class="hora">{{ a.hora_inicio|time:"g:i a" }} – {{ a.hora_fin|time:"g:i a" }}</span>
                   {% if a.es_interna %}<span class="badge text-bg-dark" title="Sin ticket: no lleva autorización del cliente"><i class="bi bi-building"></i> Interna</span>{% else %}
@@ -100,7 +101,9 @@
                   {% if a.viaticos %}<span class="badge text-bg-light border">Viáticos</span>{% endif %}
                 </div>
                 {% if a.en_rojo %}<div class="small text-danger fw-semibold mt-1"><i class="bi bi-exclamation-triangle"></i> {{ a.motivo_rojo }}</div>{% endif %}
-                {% if editable %}
+                {% if editable and a.continuacion %}
+                <div class="d-flex flex-wrap gap-1 mt-2 no-imprimir">{% include "cronograma/_acciones.html" %}</div>
+                {% elif editable %}
                 <div class="d-flex flex-wrap gap-1 mt-2 no-imprimir">
                   {% include "cronograma/_acciones.html" %}
                   {% if a.insumos and user.gestiona_inventario %}<a class="btn btn-sm btn-outline-secondary py-0" href="{% url 'inventario:entrega' %}?actividad={{ a.pk }}" title="Preparar en bodega la entrega al técnico con lo planeado"><i class="bi bi-box-arrow-right"></i> Entrega</a>{% endif %}
@@ -141,9 +144,11 @@
         </div>
         <div class="alert alert-danger small py-2" id="aviso-restricciones" hidden></div>
         <div class="row g-2">
-          <div class="col-md-4"><label class="form-label small mb-1">Fecha</label>{{ form.fecha }}</div>
-          <div class="col-6 col-md-4"><label class="form-label small mb-1">Inicio</label>{{ form.hora_inicio }}</div>
-          <div class="col-6 col-md-4"><label class="form-label small mb-1">Fin</label>{{ form.hora_fin }}</div>
+          <div class="col-6 col-md-3"><label class="form-label small mb-1">Fecha</label>{{ form.fecha }}</div>
+          <div class="col-6 col-md-3"><label class="form-label small mb-1" for="{{ form.fecha_hasta.id_for_label }}" title="Si la misma visita sigue otro(s) día(s), elija el último día. Se verá en cada día del cronograma.">Hasta <span class="text-muted-jn fw-normal">(varios días)</span></label>{{ form.fecha_hasta }}</div>
+          <div class="col-6 col-md-3"><label class="form-label small mb-1">Inicio</label>{{ form.hora_inicio }}</div>
+          <div class="col-6 col-md-3"><label class="form-label small mb-1">Fin</label>{{ form.hora_fin }}</div>
+          <div class="col-12 small text-muted-jn mt-0" id="ayuda-varios-dias">Si la visita sigue al día siguiente (o más días), elija en «Hasta» el último día: aparecerá en todos esos días del cronograma.</div>
           <div class="col-md-6"><label class="form-label small mb-1">Cliente</label>{{ form.cliente }}</div>
           <div class="col-md-6"><label class="form-label small mb-1">Sede</label>{{ form.sede }}</div>
           <div class="col-12"><label class="form-label small mb-1">Actividad</label>{{ form.actividad }}</div>
@@ -241,7 +246,7 @@
   const urlMover = "{% url 'cronograma:mover' 0 %}";
   const csrf = form.querySelector('[name=csrfmiddlewaretoken]').value;
   const campo = function (n) { return form.querySelector('[name=' + n + ']'); };
-  const textos = ['fecha', 'hora_inicio', 'hora_fin', 'cliente', 'sede', 'actividad', 'tipo', 'linea', 'insumos', 'notificar_a',
+  const textos = ['fecha', 'fecha_hasta', 'hora_inicio', 'hora_fin', 'cliente', 'sede', 'actividad', 'tipo', 'linea', 'insumos', 'notificar_a',
                   'sst_persona', 'sst_trabajo', 'sst_duracion', 'via_detalle', 'vehiculo_placa', 'vehiculo_conductor',
                   'vehiculo_hora_salida', 'vehiculo_hasta'];
   const casillas = ['trabajo_alturas', 'sst', 'vehiculo', 'via_sst', 'via_tecnicos', 'via_alimentacion', 'via_transporte',
@@ -334,6 +339,7 @@
     form.dataset.bodega = v.bodega ? '1' : '';
     modoInsumos();
     sst();
+    rangoDias();
     vehiculo();
     viaticos();
     modal.show();
@@ -350,8 +356,8 @@
     campo('vehiculo_placa').required = si;
     campo('vehiculo_conductor').required = si;
     campo('vehiculo_hora_salida').required = si;
-    // Por defecto el recorrido termina el mismo día de la salida
-    if (si && !campo('vehiculo_hasta').value) campo('vehiculo_hasta').value = campo('fecha').value;
+    // Por defecto el recorrido termina el último día de la visita
+    if (si && !campo('vehiculo_hasta').value) campo('vehiculo_hasta').value = campo('fecha_hasta').value || campo('fecha').value;
     campo('vehiculo_hasta').min = campo('fecha').value;
   }
   function viaticos() { document.getElementById('bloque-viaticos').hidden = !(campo('via_sst').checked || campo('via_tecnicos').checked); }
@@ -371,9 +377,19 @@
   campo('tipo').addEventListener('change', modoInsumos);
   campo('sst').addEventListener('change', sst);
   campo('vehiculo').addEventListener('change', vehiculo);
-  campo('fecha').addEventListener('change', function () {
-    if (campo('vehiculo_hasta').value && campo('vehiculo_hasta').value < campo('fecha').value) campo('vehiculo_hasta').value = campo('fecha').value;
-    campo('vehiculo_hasta').min = campo('fecha').value;
+  function rangoDias() {
+    const desde = campo('fecha').value, hasta = campo('fecha_hasta');
+    hasta.min = desde;
+    if (hasta.value && hasta.value <= desde) hasta.value = '';
+    if (campo('vehiculo_hasta').value && campo('vehiculo_hasta').value < desde) campo('vehiculo_hasta').value = desde;
+    campo('vehiculo_hasta').min = desde;
+  }
+  campo('fecha').addEventListener('change', rangoDias);
+  campo('fecha_hasta').addEventListener('change', function () {
+    rangoDias();
+    // El vehículo acompaña la visita: si se pidió, se extiende hasta el último día
+    if (campo('vehiculo').checked && campo('fecha_hasta').value && campo('vehiculo_hasta').value < campo('fecha_hasta').value)
+      campo('vehiculo_hasta').value = campo('fecha_hasta').value;
   });
   campo('via_sst').addEventListener('change', viaticos);
   campo('via_tecnicos').addEventListener('change', viaticos);

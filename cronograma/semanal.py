@@ -25,6 +25,27 @@ def actividades_de(lunes):
             .select_related("ticket").prefetch_related("encargados"))
 
 
+def actividades_visibles(lunes):
+    """Las que se ven en la semana: también las de varios días que empezaron la semana anterior."""
+    return (Actividad.objects.filter(Actividad.q_entre(lunes, lunes + timedelta(days=6)))
+            .select_related("ticket").prefetch_related("encargados"))
+
+
+def por_dias(actividades, desde, hasta):
+    """Una fila por cada día que toca cada actividad (10/12/2026): la visita de lunes a martes aparece en los dos días,
+    para que no parezca que el martes no hay nada. Cada copia lleva ``dia``, ``dia_numero`` y ``continuacion``."""
+    import copy
+
+    filas = []
+    for a in actividades:
+        for n, dia in enumerate(a.dias(), start=1):
+            if desde <= dia <= hasta:
+                c = copy.copy(a)
+                c.dia, c.dia_numero, c.continuacion = dia, n, n > 1
+                filas.append(c)
+    return sorted(filas, key=lambda c: (c.dia, c.hora_inicio, c.pk))
+
+
 MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre",
          "noviembre", "diciembre"]
 

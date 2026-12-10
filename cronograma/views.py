@@ -48,14 +48,16 @@ def semana(request):
     """El coordinador arma la semana arrastrando los tickets recepcionados; el técnico ve sus visitas."""
     lunes = _lunes(request)
     domingo = lunes + timedelta(days=6)
-    actividades = (Actividad.objects.filter(fecha__range=(lunes, domingo))
+    actividades = (Actividad.objects.filter(Actividad.q_entre(lunes, domingo))
                    .select_related("ticket", "ticket__empresa", "solicitud_viaticos").prefetch_related("encargados"))
     editable = request.user.es_supervisor
     if not editable:
         actividades = actividades.filter(encargados=request.user).distinct()
+    unicas = list(actividades)
+    # Una visita de varios días aparece en cada uno de sus días (10/12/2026)
     por_dia = {lunes + timedelta(days=i): [] for i in range(7)}
-    for a in actividades:
-        por_dia[a.fecha].append(a)
+    for a in semanal.por_dias(unicas, lunes, domingo):
+        por_dia[a.dia].append(a)
     dias = [{"fecha": f, "nombre": DIAS[i], "actividades": lista, "hoy": f == timezone.localdate()}
             for i, (f, lista) in enumerate(por_dia.items()) if i < 6 or lista]
     contexto = {"lunes": lunes, "domingo": domingo, "dias": dias, "editable": editable, "pestana": "cronograma",
@@ -63,8 +65,8 @@ def semana(request):
                 "contactos_dir": Contacto.objects.filter(activo=True).exclude(email="").exclude(tipo=Contacto.Tipo.VEHICULOS),
                 "todas": [a for d in dias for a in d["actividades"]],
                 "anterior": lunes - timedelta(days=7), "siguiente": lunes + timedelta(days=7),
-                "total": sum(len(d["actividades"]) for d in dias),
-                "en_rojo": sum(1 for d in dias for a in d["actividades"] if a.en_rojo)}
+                "total": len(unicas),
+                "en_rojo": sum(1 for a in unicas if a.en_rojo)}
     if editable:
         from inventario.servicios import catalogo_planeacion
         contexto["catalogo_inventario"] = catalogo_planeacion()
@@ -82,21 +84,21 @@ def semana(request):
                               jornada=t.get_jornada_display(),
                               restricciones=t.resumen_no_disponible + (f" · {t.restricciones}" if t.restricciones else ""))
                    for t in programables}
-        campos = ["fecha", "hora_inicio", "hora_fin", "cliente", "sede", "actividad", "tipo", "linea", "insumos",
+        campos = ["fecha", "fecha_hasta", "hora_inicio", "hora_fin", "cliente", "sede", "actividad", "tipo", "linea", "insumos",
                   "notificar_a", "trabajo_alturas", "sst", "sst_persona", "sst_trabajo", "sst_duracion", "vehiculo"]
         actividades_json = {}
-        for d in dias:
-            for a in d["actividades"]:
-                datos = {c: getattr(a, c) for c in campos}
-                datos.update(fecha=a.fecha.isoformat(), hora_inicio=a.hora_inicio.strftime("%H:%M"),
-                             hora_fin=a.hora_fin.strftime("%H:%M"), ticket=a.ticket_id or "",
-                             radicado=a.ticket.radicado if a.ticket else "",
-                             encargados=[u.pk for u in a.encargados.all()], bodega=a.material_de_bodega is not None,
-                             vehiculo_placa=a.vehiculo_placa, vehiculo_conductor=a.vehiculo_conductor_id or "",
-                             vehiculo_hora_salida=a.vehiculo_hora_salida.strftime("%H:%M") if a.vehiculo_hora_salida else "",
-                             vehiculo_hasta=a.vehiculo_hasta.isoformat() if a.vehiculo_hasta else "",
-                             **viaticos.campos_actividad(getattr(a, "solicitud_viaticos", None)))
-                actividades_json[a.pk] = datos
+        for a in unicas:
+            datos = {c: getattr(a, c) for c in campos}
+            datos.update(fecha=a.fecha.isoformat(), fecha_hasta=a.fecha_hasta.isoformat() if a.varios_dias else "",
+                         hora_inicio=a.hora_inicio.strftime("%H:%M"),
+                         hora_fin=a.hora_fin.strftime("%H:%M"), ticket=a.ticket_id or "",
+                         radicado=a.ticket.radicado if a.ticket else "",
+                         encargados=[u.pk for u in a.encargados.all()], bodega=a.material_de_bodega is not None,
+                         vehiculo_placa=a.vehiculo_placa, vehiculo_conductor=a.vehiculo_conductor_id or "",
+                         vehiculo_hora_salida=a.vehiculo_hora_salida.strftime("%H:%M") if a.vehiculo_hora_salida else "",
+                         vehiculo_hasta=a.vehiculo_hasta.isoformat() if a.vehiculo_hasta else "",
+                         **viaticos.campos_actividad(getattr(a, "solicitud_viaticos", None)))
+            actividades_json[a.pk] = datos
         cambio = semanal.cambios(lunes)
         contexto["cambios_pendientes"] = bool(cambio and cambio["hay"])
         contexto["publicada"] = cambio["publicacion"] if cambio else None
@@ -175,6 +177,8 @@ def mover(request, pk):
     except (ValueError, AttributeError):
         return JsonResponse({"ok": False, "error": "Fecha inválida"}, status=400)
     anterior = (actividad.fecha, actividad.hora_inicio, actividad.hora_fin)
+    if actividad.varios_dias:  # se corre la visita completa, con todos sus días
+        actividad.fecha_hasta += nueva - actividad.fecha
     actividad.fecha = nueva
     servicios.guardar(actividad, request.user, horario_anterior=anterior)
     return JsonResponse({"ok": True, "choque": actividad.choque, "rojo": actividad.en_rojo,
@@ -523,7 +527,8 @@ def visor(request, token):
         return render(request, "cronograma/visor.html", {"invalido": True}, status=404)
     actividades = list(semanal.actividades_de(lunes))
     return render(request, "cronograma/visor.html", {
-        "lunes": lunes, "domingo": lunes + timedelta(days=6), "actividades": actividades,
+        "lunes": lunes, "domingo": lunes + timedelta(days=6),
+        "actividades": semanal.por_dias(semanal.actividades_visibles(lunes), lunes, lunes + timedelta(days=6)),
         "insumos": semanal.consolidar_insumos(actividades), "semana": semanal.etiqueta_semana(lunes)})
 
 
@@ -556,7 +561,9 @@ def compartido(request, token):
     enlace.registrar_acceso()
     lunes = _lunes(request)
     actividades = list(semanal.actividades_de(lunes).select_related("ticket__empresa"))
-    contexto = {"lunes": lunes, "domingo": lunes + timedelta(days=6), "actividades": actividades,
+    visibles = semanal.actividades_visibles(lunes).select_related("ticket__empresa")
+    contexto = {"lunes": lunes, "domingo": lunes + timedelta(days=6),
+                "actividades": semanal.por_dias(visibles, lunes, lunes + timedelta(days=6)),
                 "insumos": semanal.consolidar_insumos(actividades), "semana": semanal.etiqueta_semana(lunes),
                 "compartido": True, "anterior": lunes - timedelta(days=7), "siguiente": lunes + timedelta(days=7),
                 "actualizado": timezone.localtime()}

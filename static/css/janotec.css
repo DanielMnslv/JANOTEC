@@ -233,6 +233,8 @@ footer.pie { color: var(--jn-muted); font-size: .8rem; }
 .actividad.tipo-interna { border-left-color: #4e4f59; border-style: dashed; border-left-style: solid; background: #f4f4f6; }
 tr.fila-interna > td { background: #f4f4f6; }
 .actividad.en-rojo { border-color: #e4a29b; border-left-color: #c62828; background: #fdecea; }
+.actividad.continuacion { border-style: dashed; border-left-style: solid; background: #f7f9fc; cursor: default; }
+.actividad .dias-visita { font-size: .72rem; font-weight: 700; color: #1d5fa8; background: #e7f0fb; border-radius: .35rem; padding: .05rem .4rem; margin-bottom: .25rem; display: inline-block; }
 .actividad .hora { font-weight: 700; font-size: .8rem; color: var(--jn-primario-oscuro); }
 .actividad .pill-tipo { display: inline-block; font-size: .7rem; font-weight: 700; padding: .05rem .45rem; border-radius: 999px; background: var(--jn-tinte); }
 .arrastrando { opacity: .45; }

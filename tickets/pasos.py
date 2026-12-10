@@ -3,6 +3,7 @@
 Como el acta sin ticket (primero el cliente, luego la sede), el ticket avanza un paso a la vez: el siguiente se
 habilita cuando el anterior está completo. Coordinación puede omitir un paso dejando el motivo (queda en el historial).
 """
+from django.db.models import Q
 from django.utils import timezone
 
 from .models import PasoSaltado, Ticket
@@ -58,7 +59,8 @@ def _hechos(ticket):
         "informe": estado == E.CERRADO or (estado == E.VISITA_EJECUTADA and ticket.adjuntos.filter(es_informe=True).exists()),
         "cierre": estado == E.CERRADO,
     }
-    if nueva_visita and actividades and ticket.actividades.filter(fecha__gte=timezone.localdate()).exists():
+    if nueva_visita and actividades and ticket.actividades.filter(
+            Q(fecha__gte=timezone.localdate()) | Q(fecha_hasta__gte=timezone.localdate())).exists():
         hecho["programacion"] = True  # ya quedó programada la nueva visita
     return hecho, etapas.lleva_informe(ticket)
 

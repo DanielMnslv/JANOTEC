@@ -202,6 +202,7 @@ def pdf_semana(lunes):
     from comercial.pdf import BORDE, E, GRIS, OSCURO, VERDE, _esc, _logo
 
     actividades = list(semanal.actividades_de(lunes))
+    filas_dias = semanal.por_dias(semanal.actividades_visibles(lunes), lunes, lunes + timedelta(days=6))
     buffer = BytesIO()
     doc = SimpleDocTemplate(buffer, pagesize=landscape(letter), leftMargin=12 * mm, rightMargin=12 * mm,
                             topMargin=10 * mm, bottomMargin=12 * mm, title=f"Cronograma semana {semanal.etiqueta_semana(lunes)}",
@@ -215,11 +216,13 @@ def pdf_semana(lunes):
                                           f"{len(actividades)} actividades", E)]]], colWidths=[52 * mm, None])
     encabezado.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LINEBELOW", (0, 0), (-1, 0), 2, VERDE)]))
     filas = [[Paragraph(t, blanco) for t in ("Día / hora", "Cliente / sede", "Actividad", "Técnicos", "Insumos")]]
-    for a in actividades:
+    for a in filas_dias:
         marcas = [m for m, si in (("ALTURAS", a.trabajo_alturas), ("SST", a.sst), ("Vehículo", a.vehiculo),
                                   ("Viáticos", a.viaticos)) if si]
         filas.append([
-            Paragraph(f"<b>{_esc(semanal.fecha_larga(a.fecha).capitalize())}</b><br/>{a.hora_inicio:%H:%M}–{a.hora_fin:%H:%M}", chico),
+            Paragraph(f"<b>{_esc(semanal.fecha_larga(a.dia).capitalize())}</b><br/>{a.hora_inicio:%H:%M}–{a.hora_fin:%H:%M}"
+                      + (f"<br/><font color='#1d5fa8'><b>Día {a.dia_numero} de {a.total_dias}</b> ({a.fecha:%d/%m} al {a.ultimo_dia:%d/%m})</font>"
+                         if a.varios_dias else ""), chico),
             Paragraph(f"<b>{_esc(a.cliente)}</b><br/>{_esc(a.sede)}<br/>{_esc(a.get_tipo_display())}", chico),
             Paragraph(_esc(a.actividad) + (f"<br/><font color='#b3141c'><b>{' · '.join(marcas)}</b></font>" if marcas else ""), chico),
             Paragraph(_esc(", ".join(semanal.nombre(u) for u in a.tecnicos())), chico),

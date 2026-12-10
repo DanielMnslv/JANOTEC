@@ -29,13 +29,14 @@ class ActividadForm(BootstrapMixin, forms.ModelForm):
 
     class Meta:
         model = Actividad
-        fields = ["ticket", "fecha", "hora_inicio", "hora_fin", "cliente", "sede", "actividad", "tipo", "linea",
+        fields = ["ticket", "fecha", "fecha_hasta", "hora_inicio", "hora_fin", "cliente", "sede", "actividad", "tipo", "linea",
                   "encargados", "insumos", "notificar_a", "trabajo_alturas", "sst", "sst_persona",
                   "sst_trabajo", "sst_duracion", "vehiculo", "vehiculo_placa", "vehiculo_conductor",
                   "vehiculo_hora_salida", "vehiculo_hasta"]
         widgets = {
             "fecha": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
             "vehiculo_hasta": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
+            "fecha_hasta": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
             "vehiculo_hora_salida": forms.TimeInput(attrs={"type": "time"}, format="%H:%M"),
             "hora_inicio": forms.TimeInput(attrs={"type": "time"}, format="%H:%M"),
             "hora_fin": forms.TimeInput(attrs={"type": "time"}, format="%H:%M"),
@@ -78,6 +79,14 @@ class ActividadForm(BootstrapMixin, forms.ModelForm):
         inicio, fin = datos.get("hora_inicio"), datos.get("hora_fin")
         if inicio and fin and fin <= inicio:
             self.add_error("hora_fin", "La hora de fin debe ser posterior a la de inicio.")
+        desde, hasta = datos.get("fecha"), datos.get("fecha_hasta")
+        if desde and hasta:
+            if hasta < desde:
+                self.add_error("fecha_hasta", "El último día no puede ser antes del primero.")
+            elif hasta == desde:
+                datos["fecha_hasta"] = None  # un solo día
+            elif (hasta - desde).days > 30:
+                self.add_error("fecha_hasta", "Una misma visita puede durar como máximo 31 días.")
         ticket = datos.get("ticket") or (self.instance.ticket if self.instance.pk else None)
         if ticket is None:
             # Actividad interna: sin cliente a quien pedir autorización ni avisar
@@ -101,7 +110,7 @@ class ActividadForm(BootstrapMixin, forms.ModelForm):
                 self.add_error("vehiculo_hora_salida", "Elija una hora distinta al inicio de la actividad.")
             fecha, hasta = datos.get("fecha"), datos.get("vehiculo_hasta")
             if fecha and not hasta:
-                datos["vehiculo_hasta"] = fecha
+                datos["vehiculo_hasta"] = datos.get("fecha_hasta") or fecha  # el vehículo, por defecto, todos los días de la visita
             elif fecha and hasta and hasta < fecha:
                 self.add_error("vehiculo_hasta", "La finalización del recorrido no puede ser antes de la salida.")
         else:

@@ -6,7 +6,7 @@
     <tbody>
     {% for a in actividades %}
       <tr>
-        <td class="text-nowrap"><strong>{{ a.fecha|date:"D j" }}</strong></td>
+        <td class="text-nowrap"><strong>{{ a.dia|default:a.fecha|date:"D j" }}</strong>{% if a.varios_dias %}<div class="small fw-semibold text-primary"><i class="bi bi-calendar-range"></i> Día {{ a.dia_numero }} de {{ a.total_dias }}</div><div class="small text-muted-jn">{{ a.fecha|date:"D j" }} al {{ a.ultimo_dia|date:"D j" }}</div>{% endif %}</td>
         <td class="text-nowrap small">{{ a.hora_inicio|time:"H:i" }}–{{ a.hora_fin|time:"H:i" }}</td>
         <td><strong>{{ a.cliente }}</strong><div class="small text-muted-jn">{{ a.sede }}</div></td>
         <td class="small">{{ a.actividad }}{% if a.trabajo_alturas or a.sst or a.vehiculo or a.viaticos %}<div>{% if a.trabajo_alturas %}<span class="badge text-bg-danger">Alturas</span> {% endif %}{% if a.sst %}<span class="badge text-bg-warning">SST</span>{% endif %}{% if a.vehiculo %} <span class="badge text-bg-light border">Vehículo</span>{% endif %}{% if a.viaticos %} <span class="badge text-bg-light border">Viáticos</span>{% endif %}</div>{% endif %}</td>
