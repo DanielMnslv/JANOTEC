@@ -132,7 +132,14 @@ def inicio(request):
     de atención a sus solicitudes.
     """
     if agenda.tiene_mi_dia(request.user):
-        return redirect("mi_dia")
+        # 10/12/2026: sin «Mi día» en el menú, se abre la primera área (dirección: Gestión, donde está «Por aprobar»)
+        from .context_processors import empresa
+
+        areas = empresa(request)["menu"]["areas"]
+        if areas:
+            gestion = next((a for a in areas if a["area"] == "gestion"), None)
+            destino = gestion if request.user.es_direccion and not request.user.is_superuser and gestion else areas[0]
+            return redirect(destino["url"])
     if request.user.es_personal:
         return redirect("panel")
     if request.user.es_bodega:  # también la de bodega que atiende lo comercial (tiene el enlace en la barra)
@@ -952,8 +959,8 @@ def devolver_ticket(request, radicado):
         return _volver(request, ticket)
     messages.success(request, f"{ticket.radicado} se devolvió {devoluciones.INFO[dev.tramo]['a']} con el motivo. "
                               "Le avisamos por correo; cuando lo corrijan vuelve a usted.")
-    # Ya no está en su área (puede que ni lo vea): vuelve a su «Mi día»
-    return redirect("mi_dia") if agenda.tiene_mi_dia(request.user) else redirect("inicio")
+    # Ya no está en su área (puede que ni lo vea): vuelve a su inicio
+    return redirect("inicio")
 
 
 @login_required
@@ -2131,7 +2138,18 @@ def area(request, clave):
     from . import menu
     from .context_processors import empresa
 
-    datos = menu.tarjetas_area(empresa(request)["menu"], clave)
+    contexto = empresa(request)
+    datos = menu.tarjetas_area(contexto["menu"], clave)
     if datos is None:
         raise Http404("Esta área no está en su menú.")
+    # Las revisiones automáticas que antes hacía «Mi día» (cierre automático, alertas de inventario y propuestas sin
+    # respuesta) corren al abrir cualquier área
+    cierre.revisar_si_toca()
+    from comercial import sin_respuesta
+    from inventario import alertas
+
+    alertas.revisar_si_toca()
+    sin_respuesta.revisar_si_toca()
+    grupos = agenda.pendientes_del_area(request.user, clave, [a["area"] for a in contexto["menu"]["areas"]])
+    datos.update(grupos=grupos, total_pendientes=sum(len(g["items"]) for g in grupos))
     return render(request, "tickets/area.html", datos)

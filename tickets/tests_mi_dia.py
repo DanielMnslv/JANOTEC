@@ -46,10 +46,15 @@ class Base(TestCase):
 class MiDiaTests(Base):
     """Qué ve cada área al entrar y que nadie vea lo que no le toca."""
 
-    def test_cada_area_abre_en_mi_dia_y_el_cliente_en_sus_solicitudes(self):
-        for usuario in (self.coord, self.miguel, self.tecnico, self.bodega, self.comercial, self.admva, self.finan):
+    def test_cada_area_abre_en_su_area_y_el_cliente_en_sus_solicitudes(self):
+        # 10/12/2026: «Mi día» salió del menú; cada quien abre en la página (tarjetas) de su área
+        esperado = {self.coord: "tecnica", self.miguel: "gestion", self.tecnico: "tecnica", self.bodega: "bodega",
+                    self.comercial: "comercial", self.admva: "administrativa", self.finan: "financiera"}
+        for usuario, area in esperado.items():
             self.client.force_login(usuario)
-            self.assertRedirects(self.client.get(reverse("inicio")), reverse("mi_dia"), msg_prefix=usuario.username)
+            self.assertRedirects(self.client.get(reverse("inicio")), reverse("area", args=[area]), msg_prefix=usuario.username)
+            r = self.client.get(reverse("area", args=[area]))
+            self.assertNotContains(r, 'class="nav-link mi-dia')
         for usuario in (self.cliente, self.central):
             self.client.force_login(usuario)
             self.assertRedirects(self.client.get(reverse("inicio")), reverse("mis_tickets"), msg_prefix=usuario.username)
@@ -68,7 +73,12 @@ class MiDiaTests(Base):
         self.assertIn(f"Orden de compra {oc.numero}", html)
         self.assertIn(reverse("inventario:orden", args=[oc.pk]), html)
         self.assertNotIn("Por recepcionar", html)
-        self.assertIn('title="Esperan la firma de dirección">2</span>', html)  # la etiqueta del menú
+        # En Gestión: la tarjeta «Por aprobar» con su número y, abajo, la lista con el botón de cada uno
+        r = self.client.get(reverse("area", args=["gestion"]))
+        tarjeta = next(t for s in r.context["secciones"] for t in s["tarjetas"] if t.nombre == "Por aprobar")
+        self.assertEqual(tarjeta.contador, 2)
+        self.assertContains(r, f"Informe {t.radicado}")
+        self.assertContains(r, 'id="por_aprobar"')
 
     def test_coordinacion_ve_lo_suyo_y_no_lo_de_direccion(self):
         nuevo = self.ticket()

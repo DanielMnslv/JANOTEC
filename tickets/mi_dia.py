@@ -446,6 +446,27 @@ def areas_de(usuario):
     return areas
 
 
+# 10/12/2026: «Mi día» salió del menú; sus pendientes se ven al final de la página de cada área
+AREA_DEL_MENU = {"Dirección": "gestion", "Coordinación técnica": "tecnica", "Mis visitas": "tecnica",
+                 "Comercial": "comercial", "Administrativa": "administrativa", "Revisión de compras": "administrativa",
+                 "Bodega": "bodega", "Financiera": "financiera"}
+
+
+def pendientes_del_area(usuario, clave, claves_menu):
+    """Los grupos de pendientes que van en la página del área ``clave``. ``claves_menu``: las áreas del menú de la
+    persona, en orden; la primera recibe además lo que otra área le devolvió y lo que no tenga área propia."""
+    primera = claves_menu[0] if claves_menu else clave
+    grupos = []
+    for a in pendientes(usuario):
+        destino = AREA_DEL_MENU.get(a["nombre"], primera)
+        if destino not in claves_menu:
+            destino = primera
+        for g in a["grupos"]:
+            if (primera if g["clave"] == "devueltos" else destino) == clave:
+                grupos.append(g)
+    return grupos
+
+
 def tiene_mi_dia(usuario):
     """¿El usuario abre en «Mi día»? Todas las áreas internas menos la central de atención."""
     return bool(usuario.is_authenticated and areas_de(usuario))

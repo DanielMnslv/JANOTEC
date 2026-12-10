@@ -56,7 +56,7 @@ class DevolucionesTests(BaseComercial):
         self.assertEqual(t.area, T.Area.TECNICA)
         mail.outbox.clear()
         r = self.devolver(self.coord, t, D.A_COMERCIAL)
-        self.assertRedirects(r, reverse("mi_dia"), fetch_redirect_response=False)
+        self.assertRedirects(r, reverse("inicio"), fetch_redirect_response=False)
         t.refresh_from_db()
         self.assertEqual((t.area, t.estado, t.ficha.etapa, t.asignado_a), (T.Area.COMERCIAL, T.Estado.EN_PROCESO, "gestion", None))
         dev = t.devoluciones.get()

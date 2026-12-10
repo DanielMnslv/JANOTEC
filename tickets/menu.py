@@ -422,6 +422,7 @@ DESCRIPCIONES = {
     "Reportes en Excel": "Descargue la información en Excel.",
     "Ejemplos de redacción": "Ejemplos para redactar informes y actas.",
     "Configuración": "Usuarios, empresas y ajustes de la plataforma.",
+    "Por aprobar": "Informes, propuestas, órdenes de compra y salidas de material que esperan su firma.",
     "Asignados a mí": "Tickets que le asignaron.",
     "Solicitudes técnicas": "Solicitudes al área técnica.",
     "Registrar solicitud": "Registre la solicitud de un cliente.",
@@ -495,6 +496,11 @@ def construir(request, datos):
     propios = [g for g in grupos if areas is None or g.area in areas]
     if not propios:  # p. ej. un rol sin área en la tabla: no se esconde todo
         propios = grupos
+    gestion = next((g for g in propios if g.area == "gestion"), None)
+    if gestion and request.user.es_direccion:  # 10/12/2026: lo que espera la firma de dirección (antes en «Mi día»)
+        gestion.enlaces.insert(0, Enlace("Por aprobar", reverse("area", args=["gestion"]) + "#por_aprobar", "bi-patch-check",
+                                         contador=datos.get("por_aprobar_total", 0), contador_clase="danger",
+                                         contador_ayuda="esperan su firma"))
     abierto = next((g for g in propios if g.activo), propios[0] if propios else None)
     for g in propios:
         g.abierto = g is abierto

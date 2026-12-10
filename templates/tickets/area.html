@@ -31,4 +31,12 @@
     {% endfor %}
   </div>
 {% endfor %}
+{% if grupos %}{# Lo que antes estaba en «Mi día» para esta área: cada pendiente con el botón de su siguiente paso #}
+  <h2 class="area-seccion" id="pendientes">Pendientes de hoy{% if total_pendientes %} · {{ total_pendientes }}{% endif %}</h2>
+  {% if total_pendientes %}
+    {% include "tickets/_pendientes_grupos.html" %}
+  {% else %}
+    <div class="card text-center py-4 mb-4 text-muted-jn"><div><i class="bi bi-check2-circle"></i> Todo al día en esta área.</div></div>
+  {% endif %}
+{% endif %}
 {% endblock %}

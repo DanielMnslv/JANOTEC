@@ -31,3 +31,20 @@ class AreasEnTarjetasTests(TestCase):
         self.client.force_login(self.fin)
         self.assertEqual(self.client.get(reverse("area", args=["tecnica"])).status_code, 404)
         self.assertEqual(self.client.get(reverse("area", args=["financiera"])).status_code, 200)
+
+
+
+from .tests_mi_dia import Base as BaseMiDia  # noqa: E402
+
+
+class PendientesEnElAreaTests(BaseMiDia):
+    """10/12/2026: sin «Mi día» en el menú, sus pendientes salen al final de la página de cada área."""
+
+    def test_coordinacion_ve_por_recepcionar_en_area_tecnica(self):
+        t = self.ticket()
+        self.client.force_login(self.coord)
+        r = self.client.get(reverse("area", args=["tecnica"]))
+        self.assertContains(r, "Pendientes de hoy")
+        self.assertContains(r, t.radicado)
+        self.assertContains(r, reverse("recepcionar", args=[t.radicado]))
+        self.assertNotContains(self.client.get(reverse("area", args=["gestion"])), t.radicado)
