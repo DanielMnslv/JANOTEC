@@ -264,6 +264,7 @@ def clientes(request):
         filas.append(e)
     return render(request, "tickets/clientes.html", {
         "lista": filas, "q": q, "estado": estado, "mant": mant, "ESTADOS": ESTADOS,
+        "repetidos": repetidos_en(lista) if puede_editar_datos(request.user) else [],
         "por_programar": mantenimiento.por_programar(), "dias_antes": mantenimiento.dias_antes(),
         "puede_editar": puede_editar_datos(request.user),
     })
@@ -552,3 +553,73 @@ def importar_clientes(request):
             else:
                 contexto.update(plan=imp.plan(filas, con_equipos), token=token, nombre_archivo=archivo.name)
     return render(request, "tickets/importar_clientes.html", contexto)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Unificar clientes y sedes repetidos (10/12/2026)
+# ---------------------------------------------------------------------------------------------------------------------
+def repetidos_en(lista):
+    """Grupos de clientes con nombre muy parecido (para el aviso del listado). El primero de cada grupo es el que
+    tiene más historial: el que se sugiere dejar."""
+    from .unificar import clave_cliente
+
+    grupos = {}
+    for e in lista:
+        grupos.setdefault(clave_cliente(e.razon_social), []).append(e)
+    return [sorted(g, key=lambda e: (-(getattr(e, "n_tickets", 0) or 0), not e.nit, e.pk))
+            for g in grupos.values() if len(g) > 1]
+
+
+@login_required
+@datos_requerido
+def cliente_unificar(request, pk):
+    """Unificar con este cliente otros que son el mismo: vista previa (qué se mueve y qué sedes se juntan) y, al
+    confirmar, todo pasa a este cliente y los repetidos se eliminan."""
+    from . import unificar
+
+    destino = get_object_or_404(Empresa, pk=pk)
+    ids = [int(x) for x in (request.POST.getlist("origen") or request.GET.getlist("origen")) if x.isdigit()]
+    origenes = list(Empresa.objects.filter(pk__in=ids).exclude(pk=destino.pk))
+    if request.method == "POST" and request.POST.get("confirmar") and origenes:
+        plan = unificar.plan_clientes(destino, origenes)
+        elegidos = set(request.POST.getlist("grupo"))
+        grupos = [[s.pk for s in g] for i, g in enumerate(plan["grupos"]) if str(i) in elegidos]
+        nombres = ", ".join(o.razon_social for o in origenes)
+        r = unificar.unificar_clientes(destino, origenes, grupos)
+        messages.success(request, f"Listo: «{nombres}» quedó unificado en «{destino.razon_social}». "
+                                  f"Se juntaron {r['sedes_juntadas']} sede{'s' if r['sedes_juntadas'] != 1 else ''} repetida"
+                                  f"{'s' if r['sedes_juntadas'] != 1 else ''}; no se perdió ningún ticket, acta ni equipo.")
+        return redirect("cliente_detalle", pk=destino.pk)
+    sugeridos = unificar.posibles_repetidos(destino)
+    otros = Empresa.objects.filter(es_prospecto=False).exclude(pk=destino.pk).order_by("razon_social")
+    return render(request, "tickets/cliente_unificar.html", {
+        "empresa": destino, "sugeridos": sugeridos, "otros": otros, "elegidos": ids,
+        "plan": unificar.plan_clientes(destino, origenes) if origenes else None})
+
+
+@login_required
+@datos_requerido
+def sedes_unificar(request, pk):
+    """Sedes repetidas dentro del cliente: las que la plataforma reconoce (mismo abonado o mismo nombre) y, a mano,
+    dos que usted sabe que son la misma."""
+    from . import unificar
+
+    empresa = get_object_or_404(Empresa, pk=pk)
+    if request.method == "POST":
+        if request.POST.get("queda") and request.POST.get("sobra"):
+            queda = get_object_or_404(Sede, pk=request.POST["queda"], empresa=empresa)
+            sobra = get_object_or_404(Sede, pk=request.POST["sobra"], empresa=empresa)
+            if queda.pk == sobra.pk:
+                messages.error(request, "Elija dos sedes distintas.")
+            else:
+                nombre = sobra.nombre
+                unificar.unificar_dos_sedes(queda, sobra)
+                messages.success(request, f"La sede «{nombre}» quedó unida a «{queda.nombre}».")
+            return redirect("sedes_unificar", pk=empresa.pk)
+        grupos = unificar.plan_sedes(empresa)
+        elegidos = set(request.POST.getlist("grupo"))
+        n = unificar.unificar_sedes_repetidas(empresa, [[s.pk for s in g] for i, g in enumerate(grupos) if str(i) in elegidos])
+        messages.success(request, f"Se juntaron {n} sede{'s' if n != 1 else ''} repetida{'s' if n != 1 else ''}.")
+        return redirect("cliente_detalle", pk=empresa.pk)
+    return render(request, "tickets/sedes_unificar.html", {
+        "empresa": empresa, "grupos": unificar.plan_sedes(empresa), "sedes": empresa.sedes.order_by("nombre")})

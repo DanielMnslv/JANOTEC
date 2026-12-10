@@ -10,6 +10,17 @@
   {% if puede_editar %}<div class="d-flex flex-wrap gap-2"><a class="btn btn-outline-primary" href="{% url 'importar_clientes' %}"><i class="bi bi-file-earmark-spreadsheet"></i> Importar desde Excel</a><a class="btn btn-accent" href="{% url 'cliente_nuevo_admin' %}"><i class="bi bi-plus-lg"></i> Nuevo cliente</a></div>{% endif %}
 </div>
 
+{% if repetidos %}{# 10/12/2026: el mismo cliente registrado con nombres distintos (p. ej. tres «Bioagrícola») #}
+<div class="card border-danger mb-3">
+  <div class="card-header small fw-semibold text-danger"><i class="bi bi-intersect"></i> Clientes que parecen repetidos ({{ repetidos|length }}) <span class="fw-normal text-muted-jn">· unifíquelos para que cada cliente tenga todas sus sedes en un solo lugar</span></div>
+  <ul class="list-group list-group-flush small">
+    {% for g in repetidos %}<li class="list-group-item d-flex flex-wrap justify-content-between align-items-center gap-2">
+      <span>{% for e in g %}<b>{{ e.razon_social }}</b> <span class="text-muted-jn">({{ e.n_sedes }} sede{{ e.n_sedes|pluralize }}, {{ e.n_tickets }} ticket{{ e.n_tickets|pluralize }})</span>{% if not forloop.last %} · {% endif %}{% endfor %}</span>
+      <a class="btn btn-sm btn-outline-danger py-0" href="{% url 'cliente_unificar' g.0.pk %}?{% for e in g|slice:'1:' %}origen={{ e.pk }}&{% endfor %}">Unificar</a></li>{% endfor %}
+  </ul>
+</div>
+{% endif %}
+
 {% if por_programar %}
 <div class="card border-warning mb-3">
   <div class="card-header small fw-semibold"><i class="bi bi-bell"></i> Mantenimientos por programar ({{ por_programar|length }}) <span class="fw-normal text-muted-jn">· vencen en los próximos {{ dias_antes }} días o ya vencieron</span></div>

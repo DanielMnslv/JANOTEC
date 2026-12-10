@@ -11,6 +11,8 @@
   </div>
   {% if puede_editar %}<div class="d-flex gap-2">
     <a class="btn btn-sm btn-light border" href="{% url 'cliente_editar_admin' empresa.pk %}"><i class="bi bi-pencil"></i> Editar cliente</a>
+    <a class="btn btn-sm btn-light border" href="{% url 'cliente_unificar' empresa.pk %}" title="Si este cliente está registrado dos veces con nombres distintos"><i class="bi bi-intersect"></i> Unificar con otro cliente</a>
+    <a class="btn btn-sm btn-light border" href="{% url 'sedes_unificar' empresa.pk %}" title="Juntar sedes que están dos veces"><i class="bi bi-diagram-2"></i> Sedes repetidas</a>
     <form method="post" action="{% url 'cliente_eliminar' empresa.pk %}" onsubmit="return confirm('¿Eliminar este cliente y sus sedes? Si tiene historial solo quedará inactivo.');">{% csrf_token %}
       <button class="btn btn-sm btn-outline-danger"><i class="bi bi-trash"></i> Eliminar</button></form>
   </div>{% endif %}

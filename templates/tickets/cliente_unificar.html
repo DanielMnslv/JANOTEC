@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block titulo %}Unificar cliente · {{ empresa }}{% endblock %}
+{% block contenido %}
+{# Unificar clientes repetidos (10/12/2026): todo pasa al cliente que queda y las sedes repetidas se juntan. #}
+<a href="{% url 'cliente_detalle' empresa.pk %}" class="small text-decoration-none"><i class="bi bi-arrow-left"></i> {{ empresa.razon_social }}</a>
+<h1 class="h3 page-title mt-2 mb-1">Unificar con «{{ empresa.razon_social }}»</h1>
+<p class="text-muted-jn">Elija los clientes que en realidad son este mismo. Sus sedes, tickets, actas, equipos, usuarios y encargados pasan a <b>{{ empresa.razon_social }}</b>{% if empresa.nit %} (NIT {{ empresa.nit }}){% endif %}, y luego se eliminan. Antes de aplicar verá qué sedes se juntan.</p>
+
+<form method="get" class="card mb-4"><div class="card-body">
+  {% if sugeridos %}<div class="small fw-semibold mb-2">Se parecen a este cliente:</div>
+  {% for e in sugeridos %}<div class="form-check"><input class="form-check-input" type="checkbox" name="origen" value="{{ e.pk }}" id="o{{ e.pk }}"{% if e.pk in elegidos %} checked{% endif %}>
+    <label class="form-check-label" for="o{{ e.pk }}"><b>{{ e.razon_social }}</b> <span class="text-muted-jn">· NIT {{ e.nit|default:"—" }} · {{ e.sedes.count }} sedes · {{ e.tickets.count }} tickets</span></label></div>{% endfor %}{% endif %}
+  <div class="small fw-semibold mt-3 mb-1">¿Otro cliente?</div>
+  <select name="origen" class="form-select form-select-sm" style="max-width:40rem"><option value="">— Ninguno —</option>{% for e in otros %}<option value="{{ e.pk }}"{% if e.pk in elegidos and e not in sugeridos %} selected{% endif %}>{{ e.razon_social }}</option>{% endfor %}</select>
+  <button class="btn btn-primary mt-3"><i class="bi bi-eye"></i> Ver qué va a pasar</button>
+</div></form>
+
+{% if plan %}
+<form method="post" class="card border-primary">{% csrf_token %}
+  {% for o in plan.origenes %}<input type="hidden" name="origen" value="{{ o.pk }}">{% endfor %}
+  <input type="hidden" name="confirmar" value="1">
+  <div class="card-header fw-semibold">Vista previa</div>
+  <div class="card-body">
+    <p class="mb-2">Pasan a <b>{{ empresa.razon_social }}</b>: {% for o in plan.origenes %}<b>{{ o.razon_social }}</b>{% if not forloop.last %}, {% endif %}{% endfor %} ({{ plan.tickets }} ticket{{ plan.tickets|pluralize }}, {{ plan.actas }} acta{{ plan.actas|pluralize }}).</p>
+    <p class="mb-3">Sedes: <b>{{ plan.sedes_antes }}</b> en total → quedan <b>{{ plan.sedes_despues }}</b>. Estas se juntan porque tienen el mismo abonado o el mismo nombre (desmarque las que no sean la misma):</p>
+    {% for g in plan.grupos %}
+    <div class="form-check border rounded p-2 ps-5 mb-2">
+      <input class="form-check-input" type="checkbox" name="grupo" value="{{ forloop.counter0 }}" id="g{{ forloop.counter0 }}" checked>
+      <label class="form-check-label small" for="g{{ forloop.counter0 }}">
+        Queda <b>{{ g.0.nombre }}</b>{% if g.0.abonado %} (abonado {{ g.0.abonado }}){% endif %} <span class="text-muted-jn">· {{ g.0.empresa.razon_social|truncatechars:40 }}</span><br>
+        {% for s in g|slice:"1:" %}<span class="text-muted-jn">+ {{ s.nombre }}{% if s.abonado %} (abonado {{ s.abonado }}){% endif %} · {{ s.empresa.razon_social|truncatechars:40 }}</span><br>{% endfor %}
+      </label>
+    </div>
+    {% empty %}<p class="text-muted-jn">No hay sedes repetidas: todas pasan tal cual.</p>{% endfor %}
+    <button class="btn btn-danger mt-2" onclick="return confirm('¿Unificar? Los clientes repetidos se eliminan (todo su historial pasa a este).');"><i class="bi bi-intersect"></i> Unificar ahora</button>
+  </div>
+</form>
+{% endif %}
+{% endblock %}
