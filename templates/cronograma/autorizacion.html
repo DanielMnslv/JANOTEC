@@ -35,6 +35,9 @@
       {% if a.autorizacion == 'aceptada' or a.autorizacion == 'rechazada' %}
         <div class="alert alert-info small">Ya había respondido: <strong>{{ a.get_autorizacion_display|lower }}</strong>. Puede cambiar su respuesta.</div>
       {% endif %}
+      {% if es_personal %}
+        <div class="alert alert-warning small"><i class="bi bi-exclamation-triangle"></i> <strong>Usted entró con su usuario de JANOTEC.</strong> Esta respuesta le corresponde al cliente: no se registró nada. Responda solo si el cliente se lo pidió.</div>
+      {% endif %}
       <form method="post">{% csrf_token %}
         {# Cualquiera de los correos que recibieron la autorización puede responder; decir quién es opcional #}
         <div class="border rounded p-3 mb-3 bg-body-tertiary">

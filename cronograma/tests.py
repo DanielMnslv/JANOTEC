@@ -1058,6 +1058,21 @@ class AceptarVisitaConUnClicTests(BaseCronograma):
         self.ticket.refresh_from_db()
         self.assertEqual((a.autorizacion, self.ticket.estado), (A.ACEPTADA, E.AUTORIZADO))
 
+    def test_personal_de_janotec_no_acepta_por_el_cliente_con_el_clic(self):
+        # 10/12/2026: desde la copia del correo, con sesión iniciada, el enlace «Aceptar» no acepta solo
+        self.programar(proximo(1))
+        a = Actividad.objects.get()
+        self.con_documentos(self.tec)
+        self.enviar(a)
+        url = self.enlace(mail.outbox[-1])
+        r = self.client.get(url + "?r=aceptar")
+        self.assertFalse(r.context["aceptar_ya"])
+        self.assertContains(r, "Esta respuesta le corresponde al cliente")
+        a.refresh_from_db()
+        self.assertEqual(a.autorizacion, A.ENVIADA)
+        self.client.logout()
+        self.assertTrue(self.client.get(url + "?r=aceptar").context["aceptar_ya"])
+
 
 class ViaticosTests(BaseCronograma):
     """Viáticos SST/SGI y técnicos: se piden al programar o desde el ticket y le llegan a financiera."""

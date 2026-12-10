@@ -223,6 +223,10 @@ def enviar_autorizacion(request, pk):
 
 
 # --- Respuesta del cliente desde el correo (sin iniciar sesión) ---------------------------
+def _es_personal(usuario):
+    return usuario.is_authenticated and (usuario.is_superuser or usuario.rol != "cliente")
+
+
 def autorizacion(request, token):
     """Los botones del correo abren esta página. Como en la propuesta, «Aceptar» queda registrado con el solo clic:
     la página se envía sola con JavaScript, así los antivirus del correo (que abren los enlaces sin ejecutar la
@@ -247,8 +251,12 @@ def autorizacion(request, token):
         "elegida": elegida, "correos": correos,
         "correo_elegido": request.POST.get("correo", "") or (correos[0] if len(correos) == 1 else ""),
         "nombre": request.POST.get("nombre", ""),
-        # «Aceptar» desde el correo se registra con el clic (salvo que ya la hubiera aceptado)
-        "aceptar_ya": request.method == "GET" and elegida == "aceptar" and actividad.autorizacion != Actividad.Autorizacion.ACEPTADA,
+        # «Aceptar» desde el correo se registra con el clic (salvo que ya la hubiera aceptado). 10/12/2026: si quien
+        # abre el enlace es personal de JANOTEC con sesión (p. ej. desde la copia del correo), no se acepta solo:
+        # la respuesta le corresponde al cliente y se le pide confirmar a propósito
+        "aceptar_ya": (request.method == "GET" and elegida == "aceptar" and not _es_personal(request.user)
+                       and actividad.autorizacion != Actividad.Autorizacion.ACEPTADA),
+        "es_personal": _es_personal(request.user),
     })
 
 
