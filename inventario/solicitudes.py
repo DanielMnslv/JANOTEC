@@ -200,9 +200,17 @@ def desde_actividad(actividad, autor):
     return solicitud
 
 
+def _orden_material(t):
+    insumo, referencia, cantidad = t
+    return (insumo is None, insumo or 0, referencia or "", float(cantidad or 0))
+
+
 def _mismo_material(solicitud, texto):
-    actuales = sorted((i.insumo_id, i.referencia, i.cantidad) for i in solicitud.items.filter(seccion=ItemSolicitud.Seccion.APROBADO))
-    nuevos = sorted((i.pk if i else None, r, c) for i, r, _, c in leer_materiales(texto))
+    # 10/12/2026: orden que admite ítems sin id. Si el material mezcla ítems del inventario (con id) y escritos a mano (sin id),
+    # ordenar las tuplas comparaba un número con None y la edición de la actividad caía en error 500.
+    actuales = sorted(((i.insumo_id, i.referencia, i.cantidad)
+                       for i in solicitud.items.filter(seccion=ItemSolicitud.Seccion.APROBADO)), key=_orden_material)
+    nuevos = sorted(((i.pk if i else None, r, c) for i, r, _, c in leer_materiales(texto)), key=_orden_material)
     return actuales == nuevos
 
 
