@@ -83,3 +83,24 @@ class VariosDiasTests(BaseCronograma):
         jueves = self.lunes + timedelta(days=3)
         self.programar(jueves, inicio="14:00", fin="17:00", fecha_hasta=(jueves + timedelta(days=1)).isoformat())
         self.assertTrue(Actividad.objects.get().choque)
+
+
+class SstDosBuzonesTests(BaseCronograma):
+    """10/12/2026: Pedro Martínez recibe las solicitudes HSE en p.martinez@ y en sst@janotec.app."""
+
+    def test_la_solicitud_sst_llega_a_los_dos_correos(self):
+        from django.core import mail
+
+        from .models import Contacto
+
+        Contacto.objects.create(nombre="Pedro", email="p.martinez@seguridadjano.com", tipo=Contacto.Tipo.SST)
+        Contacto.objects.create(nombre="Pedro", email="sst@janotec.app", tipo=Contacto.Tipo.SST)
+        self.programar(proximo(1), sst="on", sst_persona="Pedro", sst_trabajo="alturas")
+        a = Actividad.objects.get()
+        mail.outbox.clear()
+        servicios.avisar_sst(a)
+        hse = [m for m in mail.outbox if "acompañamiento HSE" in m.subject]
+        self.assertEqual(len(hse), 1)
+        self.assertEqual(sorted(hse[0].to), ["p.martinez@seguridadjano.com", "sst@janotec.app"])
+        a.refresh_from_db()
+        self.assertIsNotNone(a.sst_enviada)

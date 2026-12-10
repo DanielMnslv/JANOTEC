@@ -231,7 +231,7 @@ def aplazar_visita(ticket, autor, motivo, detalle, informar_cliente=False):
         f"{settings.SITIO_URL.rstrip('/')}{ticket.get_absolute_url()}"])
     notif._enviar(asunto, cuerpo, [t.email for t in tecnicos if t.email])
     if avisar_sst and correo_sst():
-        notif._enviar(f"[{ticket.radicado}] Se cancela la solicitud de acompañamiento SST", cuerpo, [correo_sst()])
+        notif._enviar(f"[{ticket.radicado}] Se cancela la solicitud de acompañamiento SST", cuerpo, correos_sst())
     _avisar_comercial(ticket, "Levantamiento aplazado", [
         f"Se aplazó la visita de levantamiento de «{ticket.asunto}».", f"Motivo: {motivo_texto}. {detalle}",
         "El área técnica la recepciona y la programa de nuevo."])
@@ -477,8 +477,14 @@ def solicitar_vehiculo(actividad, autor=None):
     return motivo
 
 
+def correos_sst():
+    """Todos los buzones activos de SST (10/12/2026: Pedro Martínez usa p.martinez@ y sst@janotec.app)."""
+    return Contacto.correos_de(Contacto.Tipo.SST, settings.NOTIFICAR_SST_EMAIL)
+
+
 def correo_sst():
-    return Contacto.correo_de(Contacto.Tipo.SST, settings.NOTIFICAR_SST_EMAIL)
+    """Los buzones SST separados por coma (así se muestran y así se envían)."""
+    return ", ".join(correos_sst())
 
 
 def avisar_sst(actividad):

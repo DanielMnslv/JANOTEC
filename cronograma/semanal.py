@@ -287,7 +287,8 @@ def _enviar(correos):
             continue
         texto = re.sub(r"<[^>]+>", " ", c["html"])
         texto = re.sub(r"[ \t]+", " ", re.sub(r"\n\s*\n+", "\n\n", texto)).strip()
-        msg = EmailMultiAlternatives(c["asunto"], texto, settings.DEFAULT_FROM_EMAIL, [c["email"]])
+        para = [e.strip() for e in c["email"].split(",") if e.strip()]  # p. ej. SST con dos buzones
+        msg = EmailMultiAlternatives(c["asunto"], texto, settings.DEFAULT_FROM_EMAIL, para)
         msg.attach_alternative(c["html"], "text/html")
         try:
             msg.send(fail_silently=False)
