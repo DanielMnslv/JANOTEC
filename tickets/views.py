@@ -2123,3 +2123,15 @@ def aplazar(request, radicado):
                               "ya puede reprogramarlo en el cronograma; "
                               "se avisó a los técnicos" + (" y al cliente." if d["informar_cliente"] else "."))
     return redirect(ticket)
+
+
+@login_required
+def area(request, clave):
+    """Un área del menú lateral (10/12/2026): sus opciones en tarjetas, en el orden del paso a paso y con lo pendiente."""
+    from . import menu
+    from .context_processors import empresa
+
+    datos = menu.tarjetas_area(empresa(request)["menu"], clave)
+    if datos is None:
+        raise Http404("Esta área no está en su menú.")
+    return render(request, "tickets/area.html", datos)

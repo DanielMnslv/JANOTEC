@@ -16,6 +16,9 @@ Yuri o Sindy ven bodega y administrativa sin todo lo demás encima.
 - Pestañas (09/12/2026): las etapas de una misma bandeja van en una sola opción del menú y se recorren con
   pestañas arriba de la página (base.html), para que el menú quede corto.
 - Una sola área abierta a la vez y menú compacto de íconos (base.html).
+- Áreas en tarjetas (10/12/2026): el menú lateral solo lleva «Mi día» y una opción por área (con su ícono y lo que
+  tiene por gestionar). Al entrar al área se ven sus opciones como tarjetas, en el orden del paso a paso, cada una
+  con su número de paso, una descripción corta y su contador (``tarjetas_area``).
 - Paso a paso (18/11/2026): en cada área, las opciones van en el orden en que se hace el trabajo y llevan su número
   (recepcionar → asignar → programar…); las herramientas de apoyo quedan debajo, sin número.
 """
@@ -190,11 +193,16 @@ def _grupos(request, datos):
             Enlace("Levantamiento técnico", bandeja + "?vista=levantamiento", "bi-rulers", vista == "levantamiento"),
             Enlace("Propuesta en elaboración", bandeja + "?vista=administrativa", "bi-calculator", vista == "administrativa"),
             Enlace("Seguimiento a enviadas", bandeja + "?vista=enviada", "bi-send", vista == "enviada"),
-            Enlace("Aprobadas", bandeja + "?vista=aprobada", "bi-check2-circle", vista == "aprobada"),
-            Enlace("Todos", bandeja, "bi-briefcase", vista is not None and vista not in etapas))
+            Enlace("Aprobadas", bandeja + "?vista=aprobada", "bi-check2-circle", vista == "aprobada"))
+        etapas_bandeja.append(Enlace("Todos", bandeja, "bi-briefcase", vista is not None and vista not in etapas))
+        nuevo = usuario.gestiona_requerimientos and Enlace("Nuevo requerimiento", reverse("comercial:nuevo"), "bi-plus-circle",
+                                                           ns == "comercial" and u == "nuevo")
+        if nuevo:  # el paso a paso arranca radicando el requerimiento
+            nuevo.paso = 1
+            for e in etapas_bandeja:
+                e.paso = e.paso + 1 if e.paso else 0
         return [
-            usuario.gestiona_requerimientos and Enlace("Nuevo requerimiento", reverse("comercial:nuevo"), "bi-plus-circle",
-                                                       ns == "comercial" and u == "nuevo"),
+            nuevo,
             con_pestanas("Requerimientos", bandeja, "bi-briefcase",
                          ns == "comercial" and u not in (*MODULO_ADMINISTRATIVO, "nuevo"), etapas_bandeja,
                          ver=ns == "comercial" and u == "bandeja"),
@@ -366,6 +374,116 @@ def _grupos(request, datos):
     return grupos
 
 
+# Lo que se ve debajo del nombre en cada tarjeta del área (10/12/2026)
+DESCRIPCIONES = {
+    "Recepcionar": "Tickets nuevos: revise, asigne prioridad e impacto.",
+    "Asignar técnico": "Tickets abiertos que aún no tienen técnico.",
+    "Programar visita": "Recepcionados o pendientes de nueva visita: póngalos en el cronograma.",
+    "Visitas por atender": "Programados que el técnico aún no atiende.",
+    "Informe": "Visitas ejecutadas a las que les falta el informe técnico.",
+    "Confirmar y cerrar": "Esperando la confirmación del cliente para cerrar.",
+    "Todos los pendientes": "Todo lo abierto del área técnica.",
+    "Cerrados": "Tickets ya cerrados.",
+    "Todos": "La lista completa, con búsqueda y filtros.",
+    "Mis visitas por atender": "Sus visitas programadas.",
+    "Informes pendientes": "Visitas que hizo y les falta el informe.",
+    "Pendientes": "Todo lo que tiene abierto.",
+    "Todos mis tickets": "La lista completa de sus tickets.",
+    "Cronograma": "La semana técnica: programar visitas, autorizaciones y correos.",
+    "Actas": "Actas de soporte y mantenimiento de las visitas.",
+    "Mi material": "Material que bodega le entregó y lo que debe devolver.",
+    "Funcionarios": "Equipos y material a cargo de cada funcionario.",
+    "Clientes y sedes": "Empresas, sedes, encargados y equipos instalados.",
+    "Horas extras": "Registro y aprobación de horas extras.",
+    "Viáticos": "Solicitudes de viáticos de las visitas.",
+    "Nuevo requerimiento": "Radicar un requerimiento comercial.",
+    "Gestión comercial": "Contactar al cliente y calificar el requerimiento.",
+    "Levantamiento técnico": "Visita técnica para tomar las necesidades.",
+    "Propuesta en elaboración": "La propuesta que arma el área administrativa.",
+    "Seguimiento a enviadas": "Propuestas enviadas que esperan respuesta del cliente.",
+    "Aprobadas": "Propuestas que el cliente aprobó.",
+    "Requerimientos": "Todos los requerimientos comerciales.",
+    "Oportunidades": "Clientes con posibilidades de nuevos negocios.",
+    "Por armar": "Requerimientos listos para armar la propuesta.",
+    "Por aprobar (dirección)": "Propuestas que esperan la aprobación de dirección.",
+    "Devueltas y cambios del cliente": "Propuestas por corregir.",
+    "Enviadas al cliente": "Propuestas ya enviadas.",
+    "Propuestas": "Todas las propuestas.",
+    "Catálogo de precios": "Precios de equipos y servicios para cotizar.",
+    "Tickets en bodega": "Tickets que necesitan material.",
+    "Validar solicitudes de material": "Revise lo que pide el área técnica.",
+    "Comprar lo que falta": "Órdenes de compra a proveedores.",
+    "Recibir compras": "Órdenes enviadas por recibir en bodega.",
+    "Entregar al técnico": "Entregue el material con su acta.",
+    "Devoluciones y cuadre": "Lo que los técnicos deben devolver.",
+    "Todo el inventario": "Existencias, movimientos y productos.",
+    "Pagos y facturas": "Órdenes de compra por pagar y facturas.",
+    "Indicadores": "Cómo va el área: tiempos, metas y resultados.",
+    "Reportes en Excel": "Descargue la información en Excel.",
+    "Ejemplos de redacción": "Ejemplos para redactar informes y actas.",
+    "Configuración": "Usuarios, empresas y ajustes de la plataforma.",
+    "Asignados a mí": "Tickets que le asignaron.",
+    "Solicitudes técnicas": "Solicitudes al área técnica.",
+    "Registrar solicitud": "Registre la solicitud de un cliente.",
+    "Solicitudes registradas": "Las solicitudes que ha registrado.",
+    "Radicar solicitud": "Cree una nueva solicitud de servicio.",
+    "Mis solicitudes": "Vea cómo van sus solicitudes.",
+    "Historial de servicio": "Las visitas y actas de sus sedes.",
+}
+TITULOS_AREA = {"tecnica": "Área técnica", "comercial": "Comercial", "administrativa": "Área administrativa",
+                "bodega": "Bodega e inventario", "financiera": "Área financiera", "gestion": "Gestión",
+                "central": "Central de atención", "cliente": "Mis servicios"}
+
+
+def _pendiente(e):
+    """Lo que la opción tiene por gestionar (los contadores grises son informativos)."""
+    return e.contador if e.contador_clase in ("danger", "warning") else 0
+
+
+def _areas(propios, request):
+    """Una entrada del menú lateral por área: los grupos de la misma área (p. ej. los de bodega) van juntos."""
+    areas = {}
+    for g in propios:
+        a = areas.setdefault(g.area, {"area": g.area, "titulo": TITULOS_AREA.get(g.area, g.titulo), "icono": g.icono,
+                                      "url": reverse("area", args=[g.area]), "grupos": [], "activo": False,
+                                      "contador": 0, "clase": "warning"})
+        a["grupos"].append(g)
+        a["activo"] = a["activo"] or g.activo
+        for e in g.enlaces:
+            for x in (e.pestanas or [e]):
+                a["contador"] += _pendiente(x)
+                if _pendiente(x) and x.contador_clase == "danger":
+                    a["clase"] = "danger"
+    coincidencia = getattr(request, "resolver_match", None)
+    if coincidencia and coincidencia.url_name == "area":
+        for a in areas.values():
+            a["activo"] = a["area"] == coincidencia.kwargs.get("clave")
+    return list(areas.values())
+
+
+def tarjetas_area(menu, clave):
+    """Las secciones de tarjetas de un área: primero el paso a paso (las etapas de la bandeja se abren en tarjetas,
+    cada una con su número) y luego las herramientas de apoyo. ``None`` si la persona no tiene esa área."""
+    area = next((a for a in menu["areas"] if a["area"] == clave), None)
+    if area is None:
+        return None
+    secciones = []
+    for g in area["grupos"]:
+        pasos, apoyo, listas = [], [], []  # listas: las vistas de la bandeja (todos, cerrados…) van al final
+        for e in g.enlaces:
+            for x in (e.pestanas or [e]):
+                x.descripcion = DESCRIPCIONES.get(x.nombre, x.contador_ayuda)
+                (pasos if x.paso else listas if e.pestanas else apoyo).append(x)
+        pasos.sort(key=lambda x: x.paso)
+        apoyo += listas
+        if pasos:
+            secciones.append({"titulo": "Paso a paso" if len(area["grupos"]) == 1 else g.titulo, "tarjetas": pasos,
+                              "pasos": True})
+        if apoyo:
+            secciones.append({"titulo": "Más opciones" if pasos else g.titulo, "tarjetas": apoyo, "pasos": False})
+    return {"area": area, "secciones": secciones}
+
+
 def construir(request, datos):
     """{"propios": [Grupo], "pestanas": [Enlace]}: solo las áreas que la persona trabaja (09/12/2026: ya no hay
     «Más áreas»; el superusuario sin área ve todas) y las pestañas de la opción abierta, si las tiene.
@@ -381,4 +499,6 @@ def construir(request, datos):
     for g in propios:
         g.abierto = g is abierto
     pestanas = next((e.pestanas for g in propios for e in g.enlaces if e.pestanas and e.activo and e.ver_pestanas), [])
-    return {"propios": propios, "otros": [], "otros_activo": False, "pestanas": pestanas}
+    areas = _areas(propios, request)
+    return {"propios": propios, "otros": [], "otros_activo": False, "pestanas": pestanas, "areas": areas,
+            "area_activa": next((a for a in areas if a["activo"]), None)}

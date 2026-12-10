@@ -12,7 +12,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@500;600;700;800&family=Carlito:wght@400;700&display=swap" rel="stylesheet">
   <link href="{% static 'vendor/bootstrap/bootstrap.min.css' %}" rel="stylesheet">
   <link href="{% static 'vendor/bootstrap-icons/bootstrap-icons.min.css' %}" rel="stylesheet">
-  <link href="{% static 'css/janotec.css' %}?v=20261210a" rel="stylesheet">
+  <link href="{% static 'css/janotec.css' %}?v=20261210b" rel="stylesheet">
   {% if user.is_authenticated and user.es_personal %}<link rel="manifest" href="{% static 'campo.webmanifest' %}">{% endif %}
   {# Menú compacto (solo íconos) en pantalla grande: se aplica antes de pintar para que no parpadee #}
   <script>try { if (localStorage.getItem('menu:compacto') === '1') document.documentElement.classList.add('menu-compacto'); } catch (e) { /* sin almacenamiento */ }</script>
@@ -112,6 +112,9 @@
       {% if propuestas_sin_respuesta|length > 5 %}<li>y {{ propuestas_sin_respuesta|length|add:"-5" }} más…</li>{% endif %}
     </ul>
   </div>
+  {% endif %}
+  {% if menu.area_activa and request.resolver_match.url_name != 'area' %}{# Volver a las tarjetas del área (10/12/2026) #}
+  <nav class="migas-area no-imprimir" aria-label="Área"><a href="{{ menu.area_activa.url }}"><i class="bi bi-arrow-left"></i> <i class="bi {{ menu.area_activa.icono }}"></i> {{ menu.area_activa.titulo }}</a></nav>
   {% endif %}
   {% if menu.pestanas %}{# Etapas de la opción abierta del menú (tickets/menu.py), como pestañas #}
   <nav class="pestanas-area no-imprimir" aria-label="Etapas">

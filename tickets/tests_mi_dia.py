@@ -180,7 +180,8 @@ class CelularTests(Base):
         self.assertIn(reverse("panel"), barra)
         self.assertIn(reverse("actas_lista"), barra)
         self.assertIn('data-bs-target="#menuLateral"', barra)
-        self.assertIn(reverse("inventario:mi_material"), menu)
+        self.assertIn(reverse("area", args=["tecnica"]), menu)  # 10/12/2026: el menú lleva las áreas; adentro, las tarjetas
+        self.assertContains(self.client.get(reverse("area", args=["tecnica"])), reverse("inventario:mi_material"))
         self.client.force_login(self.bodega)
         barra = self.client.get(reverse("mi_dia")).content.decode().split('class="barra-inferior')[1]
         self.assertIn(reverse("inventario:ordenes"), barra)

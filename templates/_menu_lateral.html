@@ -2,5 +2,6 @@
 {# Menú lateral según el rol (tickets/menu.py): cada persona ve solo las áreas que trabaja; el administrador las ve todas. #}
 {# Una sola área abierta a la vez; la que la persona abrió por última vez se recuerda (base.html). #}
 {% if tiene_mi_dia %}<li class="nav-item"><a class="nav-link mi-dia {% if u == 'mi_dia' %}active{% endif %}" href="{% url 'mi_dia' %}" title="{% if user.es_direccion and not user.is_superuser %}Por aprobar{% else %}Mi día{% endif %}"><i class="bi {% if user.es_direccion and not user.is_superuser %}bi-patch-check{% else %}bi-sun{% endif %}" aria-hidden="true"></i><span class="menu-texto">{% if user.es_direccion and not user.is_superuser %}Por aprobar{% else %}Mi día{% endif %}</span>{% if por_aprobar_total %} <span class="badge text-bg-warning ms-auto" title="Esperan la firma de dirección">{{ por_aprobar_total }}</span>{% endif %}</a></li>{% endif %}
-{% for g in menu.propios %}{% include "_menu_grupo.html" %}{% endfor %}
+{# 10/12/2026: solo una opción por área; al entrar se ven sus opciones en tarjetas (tickets/area.html) #}
+{% for a in menu.areas %}<li class="nav-item menu-area"><a class="nav-link{% if a.activo %} active{% endif %}" href="{{ a.url }}" title="{{ a.titulo }}{% if a.contador %} ({{ a.contador }} pendientes){% endif %}"><i class="bi {{ a.icono }}" aria-hidden="true"></i><span class="menu-texto">{{ a.titulo }}</span>{% if a.contador %} <span class="badge text-bg-{{ a.clase }} ms-auto">{{ a.contador }}</span>{% endif %}</a></li>{% endfor %}
 {% endwith %}

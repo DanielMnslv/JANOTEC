@@ -110,9 +110,9 @@ class ReportesDescargablesTests(TestCase):
 
     def test_enlace_en_el_menu(self):
         self.client.force_login(self.direccion)
-        self.assertContains(self.client.get(reverse("indicadores_centro")), "Reportes en Excel")
+        self.assertContains(self.client.get(reverse("area", args=["gestion"])), "Reportes en Excel")
         self.client.force_login(self.tec)
-        self.assertNotContains(self.client.get(reverse("panel")), "Reportes en Excel")
+        self.assertNotContains(self.client.get(reverse("area", args=["tecnica"])), "Reportes en Excel")
 
 
 class SaludRetiradaTests(TestCase):

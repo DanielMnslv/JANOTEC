@@ -1078,7 +1078,7 @@ class CoordinacionSinModuloTests(SolicitudesDeMaterialTests):
             self.assertEqual(self.client.get(reverse(nombre)).status_code, 403, nombre)
         inicio = self.client.get(reverse("panel"))
         self.assertNotContains(inicio, f'href="{reverse("inventario:panel")}"')
-        self.assertContains(inicio, reverse("inventario:funcionarios"))
+        self.assertContains(self.client.get(reverse("area", args=["tecnica"])), reverse("inventario:funcionarios"))
         self.assertEqual(self.client.get(reverse("inventario:funcionarios")).status_code, 200)
         # Desde el ticket sí ve la lista y autoriza la salida
         self.programar("1 Cámara Bala Hikvisión DS2CD1043G2LIU [DS2CD1043G2LIU]")
@@ -1345,7 +1345,8 @@ class CompraConFinancieraTests(BaseInventario):
         self.client.force_login(self.financiera)
         r = self.client.get(reverse("inventario:financiera"))
         self.assertEqual(r.context["por_pagar"], [self.orden])
-        self.assertContains(r, 'title="Órdenes de compra por pagar">1<')
+        tarjetas = self.client.get(reverse("area", args=["financiera"])).context["secciones"][0]["tarjetas"]
+        self.assertEqual([(t.nombre, t.contador) for t in tarjetas if t.nombre == "Pagos y facturas"], [("Pagos y facturas", 1)])
         self.assertEqual(self.client.get(reverse("inventario:ordenes")).status_code, 403)  # no es bodega
         self.client.post(paso("pago"), {"fecha": f"{hoy:%Y-%m-%d}", "valor": "130900", "medio": "Transferencia"})
         self.orden.refresh_from_db()

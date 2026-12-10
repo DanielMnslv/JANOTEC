@@ -604,3 +604,19 @@ textarea.con-redaccion { border-bottom-left-radius: 0; border-bottom-right-radiu
 .alerta-propuestas { background: #b3261e; color: #fff; border-radius: .75rem; padding: 1rem 1.25rem; margin-bottom: 1.25rem; box-shadow: 0 4px 14px rgba(179,38,30,.25); }
 .alerta-propuestas a { color: #fff; text-decoration: underline; }
 .alerta-propuestas .btn-light { color: #b3261e; text-decoration: none; }
+
+/* Áreas en tarjetas (10/12/2026): el menú lateral lleva solo las áreas; cada área muestra sus opciones así */
+.area-icono { width: 52px; height: 52px; border-radius: .8rem; background: var(--jn-tinte); display: inline-flex; align-items: center; justify-content: center; font-size: 1.5rem; color: var(--jn-primario-oscuro); }
+.area-seccion { font-size: .8rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--jn-muted); margin-bottom: .75rem; }
+.tarjeta-area { display: flex; flex-direction: column; height: 100%; padding: 1.1rem 1.2rem; background: #fff; border: 1px solid var(--jn-border); border-radius: .9rem; color: var(--jn-texto); text-decoration: none; transition: box-shadow .15s, transform .15s, border-color .15s; }
+.tarjeta-area:hover { color: var(--jn-texto); border-color: var(--jn-verde); box-shadow: 0 6px 18px rgba(31,32,36,.08); transform: translateY(-2px); }
+.tarjeta-area.urgente { border-left: 4px solid #c62828; }
+.tarjeta-area-icono { width: 44px; height: 44px; border-radius: .7rem; background: var(--jn-tinte); display: inline-flex; align-items: center; justify-content: center; font-size: 1.25rem; color: var(--jn-primario-oscuro); }
+.tarjeta-area-paso { width: 26px; height: 26px; border-radius: 50%; background: var(--jn-verde); color: var(--jn-primario-oscuro); font-weight: 800; font-size: .8rem; display: inline-flex; align-items: center; justify-content: center; }
+.tarjeta-area-nombre { font-weight: 700; font-size: 1.05rem; margin-top: .9rem; }
+.tarjeta-area-texto { font-size: .86rem; color: var(--jn-muted); margin-top: .2rem; flex-grow: 1; }
+.tarjeta-area-pie { display: flex; align-items: center; gap: .4rem; border-top: 1px solid var(--jn-border); margin-top: .9rem; padding-top: .6rem; font-size: .82rem; }
+.menu-area .badge { font-size: .7rem; }
+.migas-area { font-size: .82rem; margin-bottom: .6rem; }
+.migas-area a { color: var(--jn-muted); text-decoration: none; }
+.migas-area a:hover { text-decoration: underline; }

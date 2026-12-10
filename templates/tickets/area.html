@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block titulo %}{{ area.titulo }}{% endblock %}
+{% block contenido %}
+{# Un área del menú lateral en tarjetas (10/12/2026): el paso a paso numerado y lo que cada opción tiene pendiente #}
+<div class="d-flex align-items-center gap-3 mb-4">
+  <span class="area-icono"><i class="bi {{ area.icono }}" aria-hidden="true"></i></span>
+  <div>
+    <h1 class="h3 page-title mb-0">{{ area.titulo }}</h1>
+    <p class="text-muted-jn mb-0">{% if area.contador %}Tiene <b>{{ area.contador }}</b> pendiente{{ area.contador|pluralize }} en el área. Empiece por los marcados en rojo.{% else %}No hay pendientes en el área.{% endif %}</p>
+  </div>
+</div>
+{% for s in secciones %}
+  <h2 class="area-seccion">{{ s.titulo }}</h2>
+  <div class="row g-3 mb-4">
+    {% for t in s.tarjetas %}
+    <div class="col-sm-6 col-lg-4 col-xxl-3">
+      <a class="tarjeta-area{% if t.contador and t.contador_clase == 'danger' %} urgente{% endif %}" href="{{ t.url }}">
+        <div class="d-flex justify-content-between align-items-start">
+          <span class="tarjeta-area-icono"><i class="bi {{ t.icono }}" aria-hidden="true"></i></span>
+          {% if t.paso %}<span class="tarjeta-area-paso" title="Paso {{ t.paso }}">{{ t.paso }}</span>{% endif %}
+        </div>
+        <div class="tarjeta-area-nombre">{{ t.nombre }}</div>
+        {% if t.descripcion %}<div class="tarjeta-area-texto">{{ t.descripcion }}</div>{% endif %}
+        <div class="tarjeta-area-pie">
+          {% if t.contador %}<span class="badge text-bg-{{ t.contador_clase }}">{{ t.contador }}</span> <span>{{ t.contador_ayuda|default:"pendientes" }}</span>
+          {% else %}<span class="text-muted-jn">{% if s.pasos %}Sin pendientes{% else %}Abrir{% endif %}</span>{% endif %}
+          <i class="bi bi-arrow-right ms-auto" aria-hidden="true"></i>
+        </div>
+      </a>
+    </div>
+    {% endfor %}
+  </div>
+{% endfor %}
+{% endblock %}
