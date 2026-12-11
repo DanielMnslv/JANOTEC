@@ -13,15 +13,17 @@ jobs:
   importaciones:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
+          cache: pip
       - name: Instalar dependencias
+        # Las pruebas usan SQLite: no hace falta compilar mysqlclient ni instalar paquetes del sistema
+        # con apt-get (que a veces no encuentra el paquete en el runner). PyMySQL hace de conector MySQL.
         run: |
-          sudo apt-get update
-          sudo apt-get install -y pkg-config default-libmysqlclient-dev
-          python -m pip install -r requirements.txt Pillow
+          grep -v '^mysqlclient' requirements.txt > /tmp/requirements-ci.txt
+          python -m pip install -r /tmp/requirements-ci.txt
       - name: Probar herramientas, catálogo y cotizador
         run: |
           python - <<'PY'
