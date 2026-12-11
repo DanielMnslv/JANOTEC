@@ -24,7 +24,7 @@ jobs:
         run: |
           grep -v '^mysqlclient' requirements.txt > /tmp/requirements-ci.txt
           python -m pip install -r /tmp/requirements-ci.txt
-      - name: Probar herramientas, catálogo y cotizador
+      - name: Probar herramientas, catálogo, cotizador y SECOP
         run: |
           python - <<'PY'
           import os
@@ -49,6 +49,7 @@ jobs:
               "comercial.tests_importaciones_catalogo_herramientas",
               "inventario.tests.HerramientasYAuditoriaTests",
               "comercial.tests.CotizadorTests",
+              "secop",
               interactive=False,
           )
           PY

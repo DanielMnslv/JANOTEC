@@ -355,6 +355,34 @@ El despliegue de código no ejecuta estas cargas. Para que aparezcan en la
 plataforma, ejecute cada comando con su CSV en el entorno que usa el sitio,
 primero en simulación y luego con `--confirmar`.
 
+## Contratación pública (SECOP II)
+
+Módulo `secop` (menú Comercial → «Contratación pública (SECOP)»; también lo ve el Coordinador TIC en Gestión).
+Solo revisa y recomienda: postularse a un proceso se hace en el SECOP II.
+
+1. **Perfil de la empresa**: RUP y su vigencia, códigos UNSPSC inscritos, contratos de experiencia, certificaciones,
+   personal clave e indicadores financieros. Es lo que se compara con cada proceso.
+2. **Búsqueda automática** (`python manage.py secop_automatico`, programada una vez al día): trae de los datos
+   abiertos del SECOP II en datos.gov.co (conjunto `p6dx-8zbt`) los procesos abiertos que coinciden con los códigos o
+   las palabras del perfil, les calcula una afinidad gratuita (sin IA), baja los documentos útiles que publiquen los
+   datos abiertos (conjunto `dmgg-8hin`: solo pliegos, estudios previos y anexos en PDF, nunca documentos de personas) y
+   revisa con Claude los más afines que aún no tienen revisión o que recibieron documentos nuevos. La lista queda
+   separada en «Podemos participar», «Participar depende de algo», «Hoy no cumplimos» y «Falta el pliego».
+3. **Lo que no se puede hacer solo**: la página pública de cada proceso en el SECOP II, que es donde está el pliego de
+   un proceso abierto, pide resolver un captcha de Google. La plataforma no lo rodea: esos procesos quedan revisados con
+   los datos publicados y la ficha trae el enlace para descargar el pliego y subirlo en PDF; la siguiente corrida lo
+   vuelve a revisar con el pliego. Desde la ficha también se puede pedir una revisión en el momento.
+4. **Lo que nos falta**: lo que no se cumplió, sumado entre procesos (cuántas veces y por cuánto dinero), con estado,
+   responsable y fecha meta para capacitar, certificar o tramitar antes del próximo proceso.
+
+Para programarla en Plesk (Sitios web y dominios → Tareas programadas), todos los días a las 6:00 a. m., en la carpeta
+del proyecto: `/opt/plesk/python/3/bin/python3.10 manage.py secop_automatico`. Con `--sin-revision` solo trae procesos
+y documentos, sin usar la API de Claude. `python manage.py traer_secop` sigue disponible para solo traer procesos.
+
+Variables en el `.env` del servidor (ver `.env.example`): `SECOP_API_KEY` (clave propia, solo para esta revisión),
+`SECOP_MODELO`, `SECOP_REVISIONES_POR_DIA`, `SECOP_REVISIONES_POR_CORRIDA`, `SECOP_AFINIDAD_MINIMA` y, opcional,
+`SECOP_APP_TOKEN`. Tras desplegar: `python manage.py migrate`.
+
 ## Ideas para siguientes versiones
 - Tiempos de respuesta (SLA) por prioridad con alertas de vencimiento.
 - Notificaciones por WhatsApp (API de Meta / Twilio).

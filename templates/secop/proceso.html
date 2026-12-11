@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% load humanize %}
+{% block titulo %}{{ p.id_proceso }} · SECOP{% endblock %}
+{% block contenido %}
+<a href="{% url 'secop:procesos' %}" class="small text-decoration-none"><i class="bi bi-arrow-left"></i> Procesos del SECOP</a>
+<h1 class="h4 page-title mt-2 mb-1">{{ p.nombre|default:p.descripcion|truncatechars:160 }}</h1>
+<p class="text-muted-jn mb-3">{{ p.entidad }} · {{ p.ciudad }}{% if p.departamento %}, {{ p.departamento }}{% endif %} · {{ p.id_proceso }}{% if p.url %} · <a href="{{ p.url }}" target="_blank" rel="noopener">Ver en el SECOP <i class="bi bi-box-arrow-up-right"></i></a>{% endif %}</p>
+<div class="row g-4">
+  <div class="col-lg-8">
+    <div class="card mb-4">
+      <div class="card-header d-flex justify-content-between align-items-center">
+        <span>Revisión de requisitos</span>
+        {% if ia %}
+        <form method="post" action="{% url 'secop:revisar' p.pk %}" onsubmit="this.querySelector('button').disabled=true;this.querySelector('button').innerHTML='Revisando… (puede tardar unos minutos)';">{% csrf_token %}
+          <button class="btn btn-primary btn-sm" {% if not quedan %}disabled{% endif %}><i class="bi bi-stars"></i> {% if evaluacion %}Revisar de nuevo{% else %}Revisar si cumplimos{% endif %}</button>
+        </form>
+        {% endif %}
+      </div>
+      <div class="card-body">
+        {% if not ia %}<p class="small text-muted-jn mb-0">La revisión con IA no está activada en el servidor. Cuando sistemas configure la clave, aquí aparece el botón para revisar.</p>
+        {% elif not evaluacion %}<p class="small mb-0">Aún no se ha revisado. {% if p.documentos.exists %}Se revisará con los documentos subidos.{% else %}Sin pliego, la revisión solo puede decir lo que muestran los datos del proceso y lo usual en la modalidad; para un veredicto firme, suba primero el pliego en PDF.{% endif %} Quedan {{ quedan }} revisiones hoy.</p>
+        {% endif %}
+        {% if evaluacion %}
+          <div class="d-flex align-items-center gap-2 mb-2"><span class="badge fs-6 text-bg-{{ evaluacion.clase }}">{{ evaluacion.get_veredicto_display }}</span>
+            <span class="small text-muted-jn">{{ evaluacion.creada|date:"d/m/Y H:i" }} · con {{ evaluacion.get_base_display|lower }}{% if evaluacion.creada_por %} · {{ evaluacion.creada_por.get_full_name|default:evaluacion.creada_por.username }}{% else %} · revisión automática{% endif %}</span></div>
+          <p class="mb-2">{{ evaluacion.resumen }}</p>
+          {% if evaluacion.recomendacion %}<p class="mb-2"><strong>Recomendación:</strong> {{ evaluacion.recomendacion }}</p>{% endif %}
+          {% if evaluacion.informacion_faltante %}<div class="alert alert-info small py-2 mb-2"><strong>Para decidir falta:</strong> {{ evaluacion.informacion_faltante }}</div>{% endif %}
+          {% if evaluacion.base == "datos" and not p.cerrado %}<div class="alert alert-warning small py-2 mb-2">Esta revisión se hizo sin el pliego. El SECOP II pide resolver un captcha para mostrar los documentos de un proceso abierto, así que la plataforma no puede bajarlos sola. {% if p.url %}<a href="{{ p.url }}" target="_blank" rel="noopener">Abra el proceso en el SECOP</a>{% else %}Abra el proceso en el SECOP{% endif %}, descargue el pliego o el estudio previo y súbalo abajo: la siguiente revisión automática lo vuelve a revisar con el pliego.</div>{% endif %}
+        {% endif %}
+      </div>
+      {% if requisitos %}
+      <div class="table-responsive"><table class="table mb-0 small align-top">
+        <thead><tr><th style="width:30%">Requisito</th><th>¿Cumplimos?</th><th>Por qué / qué falta</th></tr></thead>
+        <tbody>
+        {% for r in requisitos %}
+          <tr>
+            <td><span class="text-muted-jn">{{ r.get_categoria_display }}</span><div class="fw-medium">{{ r.requisito }}</div>
+              <div class="text-muted-jn fst-italic">{{ r.get_origen_display }}{% if r.cita %}: «{{ r.cita|truncatechars:220 }}»{% endif %}</div></td>
+            <td><span class="badge text-bg-{{ r.clase }}">{{ r.get_cumple_display }}</span></td>
+            <td>{{ r.motivo }}
+              {% if r.que_falta %}<div class="mt-1"><strong>Falta:</strong> {{ r.que_falta }}</div>{% endif %}
+              {% if r.accion %}<div class="mt-1"><strong>Para la próxima:</strong> {{ r.accion }}</div>{% endif %}
+              {% if r.brecha %}<div class="mt-1"><a href="{% url 'secop:brecha' r.brecha.pk %}" class="badge text-bg-light border text-decoration-none"><i class="bi bi-mortarboard"></i> {{ r.brecha.nombre }}</a></div>{% endif %}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table></div>
+      {% endif %}
+      {% if anteriores %}<div class="card-footer small text-muted-jn">Revisiones anteriores: {% for a in anteriores %}{{ a.creada|date:"d/m/Y" }} ({{ a.get_veredicto_display|lower }}){% if not forloop.last %}, {% endif %}{% endfor %}</div>{% endif %}
+    </div>
+
+    <div class="card mb-4">
+      <div class="card-header">Documentos del proceso</div>
+      <div class="card-body">
+        <p class="small text-muted-jn">La plataforma baja sola los que salen en los datos abiertos del SECOP. Si no aparecen, suba aquí el pliego de condiciones, el estudio previo o el anexo técnico en PDF (descárguelos del SECOP). La revisión los lee completos.</p>
+        {% for d in p.documentos.all %}
+          <div class="d-flex justify-content-between align-items-center border-bottom py-1 small">
+            <span><i class="bi bi-file-earmark-pdf text-danger"></i> <a href="{{ d.archivo.url }}" target="_blank" rel="noopener">{{ d.nombre }}</a> <span class="text-muted-jn">· {{ d.paginas }} páginas · {{ d.subido|date:"d/m/Y" }}{% if d.id_documento_secop %} · bajado del SECOP{% endif %}</span></span>
+            <form method="post" action="{% url 'secop:borrar_documento' d.pk %}" onsubmit="return confirm('¿Quitar este documento?');">{% csrf_token %}<button class="btn btn-sm btn-link text-danger p-0" title="Quitar"><i class="bi bi-trash"></i></button></form>
+          </div>
+        {% empty %}<p class="small mb-2">Aún no hay documentos.</p>{% endfor %}
+        <form method="post" enctype="multipart/form-data" class="row g-2 mt-2">{% csrf_token %}
+          <input type="hidden" name="subir" value="1">
+          {% for campo in documento %}<div class="col-md-6">{% include "tickets/_campo.html" %}</div>{% endfor %}
+          <div class="col-12"><button class="btn btn-outline-primary btn-sm"><i class="bi bi-upload"></i> Subir documento</button></div>
+        </form>
+        <hr>
+        {% if buscados %}
+          {% if error_publicados %}<p class="small text-danger mb-0">{{ error_publicados }}</p>
+          {% elif publicados %}<p class="small fw-medium mb-1">Publicados en el SECOP:</p>
+            <ul class="small mb-0">{% for d in publicados %}<li><a href="{{ d.url }}" target="_blank" rel="noopener">{{ d.nombre }}</a>{% if d.fecha %} <span class="text-muted-jn">({{ d.fecha|date:"d/m/Y" }})</span>{% endif %}</li>{% endfor %}</ul>
+          {% else %}<p class="small text-muted-jn mb-0">Los datos abiertos aún no traen documentos de este proceso. Descárguelos desde el enlace del SECOP.</p>{% endif %}
+        {% else %}<a href="?documentos=1" class="small"><i class="bi bi-search"></i> Buscar los documentos publicados en los datos abiertos</a>{% endif %}
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-4">
+    <div class="card mb-4"><div class="card-header">Datos del proceso</div>
+      <dl class="card-body small mb-0">
+        <dt>Objeto</dt><dd>{{ p.descripcion|default:"—" }}</dd>
+        <dt>Valor estimado</dt><dd>{% if p.precio_base %}${{ p.precio_base|intcomma }}{% else %}—{% endif %}</dd>
+        <dt>Modalidad</dt><dd>{{ p.modalidad|default:"—" }}{% if p.tipo_contrato %} · {{ p.tipo_contrato }}{% endif %}</dd>
+        <dt>Cierre de ofertas</dt><dd>{{ p.fecha_cierre|date:"d/m/Y H:i"|default:"—" }}{% if p.cerrado %} <span class="badge text-bg-secondary">Cerrado</span>{% endif %}</dd>
+        <dt>Duración</dt><dd>{{ p.duracion|default:"—" }}</dd>
+        <dt>Código UNSPSC</dt><dd>{{ p.codigo_unspsc|default:"—" }}</dd>
+        <dt>Estado en el SECOP</dt><dd>{{ p.estado|default:"—" }}{% if p.fase %} · {{ p.fase }}{% endif %}</dd>
+        <dt>Afinidad con el perfil</dt><dd>{{ p.afinidad }}/100{% if p.motivos_afinidad %}<ul class="mb-0 ps-3">{% for m in p.motivos_afinidad %}<li>{{ m }}</li>{% endfor %}</ul>{% endif %}</dd>
+      </dl>
+    </div>
+    <div class="card"><div class="card-header">Seguimiento</div>
+      <form method="post" class="card-body">{% csrf_token %}
+        <input type="hidden" name="guardar_seguimiento" value="1">
+        {% for campo in seguimiento %}{% include "tickets/_campo.html" %}{% endfor %}
+        <button class="btn btn-primary btn-sm"><i class="bi bi-check2"></i> Guardar</button>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}
