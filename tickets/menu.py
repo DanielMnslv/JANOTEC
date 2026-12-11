@@ -38,6 +38,7 @@ AREAS_DEL_ROL = {
     "administrativo": {"administrativa"},
     "financiera": {"financiera"},
     "central": {"central"},
+    "sst": {"sst"},  # 11/12/2026: SST y SIG (acompañamientos HSE y sus documentos)
     "cliente": {"cliente"},
 }
 
@@ -60,7 +61,7 @@ class Enlace:
 # Ícono de cada área: se ve en el menú compacto, en lugar del título
 ICONOS_AREA = {"tecnica": "bi-tools", "comercial": "bi-briefcase", "administrativa": "bi-building-gear",
                "bodega": "bi-box-seam", "financiera": "bi-cash-coin", "gestion": "bi-speedometer2",
-               "central": "bi-headset", "cliente": "bi-person"}
+               "central": "bi-headset", "sst": "bi-shield-check", "cliente": "bi-person"}
 
 
 @dataclass
@@ -335,6 +336,12 @@ def _grupos(request, datos):
               *pasos(Enlace("Registrar solicitud", reverse("nuevo_ticket"), "bi-plus-circle", u == "nuevo_ticket"),
                      Enlace("Solicitudes registradas", reverse("mis_tickets"), "bi-list-check", u == "mis_tickets")),
               asignados)
+    elif usuario.es_sst:
+        grupo("sst", "SST y SIG", "sst",
+              *pasos(Enlace("Acompañamientos SST", reverse("cronograma:acompanamientos_sst"), "bi-shield-check",
+                            ns == "cronograma" and u == "acompanamientos_sst"),
+                     Enlace("Mis documentos", reverse("cronograma:mis_documentos"), "bi-person-vcard",
+                            ns == "cronograma" and u in ("mis_documentos", "documentos_tecnico"))))
     else:
         grupo("cliente", "Mis servicios", "cliente",
               *pasos(Enlace("Radicar solicitud", reverse("nuevo_ticket"), "bi-plus-circle", u == "nuevo_ticket"),
@@ -432,10 +439,12 @@ DESCRIPCIONES = {
     "Radicar solicitud": "Cree una nueva solicitud de servicio.",
     "Mis solicitudes": "Vea cómo van sus solicitudes.",
     "Historial de servicio": "Las visitas y actas de sus sedes.",
+    "Acompañamientos SST": "Visitas programadas que piden acompañamiento SST (HSE).",
+    "Mis documentos": "Identidad, seguridad social y alturas: van con cada autorización de ingreso.",
 }
 TITULOS_AREA = {"tecnica": "Área técnica", "comercial": "Comercial", "administrativa": "Área administrativa",
                 "bodega": "Bodega e inventario", "financiera": "Área financiera", "gestion": "Gestión",
-                "central": "Central de atención", "cliente": "Mis servicios"}
+                "central": "Central de atención", "sst": "SST y SIG", "cliente": "Mis servicios"}
 
 
 def _pendiente(e):

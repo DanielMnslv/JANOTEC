@@ -126,6 +126,7 @@ class Usuario(AbstractUser):
         BODEGA = "bodega", "Administración y bodega (inventario)"
         ADMINISTRATIVO = "administrativo", "Área administrativa (propuestas)"
         FINANCIERA = "financiera", "Área financiera (pagos y facturas)"
+        SST = "sst", "SST y SIG (seguridad y salud en el trabajo)"
 
     rol = models.CharField(max_length=20, choices=Rol.choices, default=Rol.CLIENTE)
     tambien_comercial = models.BooleanField(
@@ -216,6 +217,16 @@ class Usuario(AbstractUser):
     def coordinadores(cls):
         """Los coordinadores activos del área técnica (reciben sus avisos y firman sus informes)."""
         return cls.objects.filter(cls.q_coordinadores(), is_active=True)
+
+    @classmethod
+    def personal_sst(cls):
+        """El personal de SST y SIG activo: acompaña las visitas (HSE) y su documentación va en las autorizaciones."""
+        return cls.objects.filter(rol=cls.Rol.SST, is_active=True)
+
+    @classmethod
+    def con_documentos(cls):
+        """Quienes llevan documentos del personal (identidad, seguridad social, alturas): técnicos y SST/SIG."""
+        return cls.objects.filter(models.Q(pk__in=cls.tecnicos()) | models.Q(rol=cls.Rol.SST), is_active=True)
 
     @classmethod
     def tecnicos(cls):
@@ -309,6 +320,17 @@ class Usuario(AbstractUser):
     def es_central(self):
         """Central de atención: recibe y reparte los tickets que llegan."""
         return self.rol == self.Rol.CENTRAL and not self.is_superuser
+
+    @property
+    def es_sst(self):
+        """SST y SIG (seguridad y salud en el trabajo, sistema integrado de gestión): acompaña las visitas que piden
+        HSE, ve los acompañamientos programados y mantiene sus propios documentos al día."""
+        return self.rol == self.Rol.SST and not self.is_superuser
+
+    @property
+    def ve_acompanamientos_sst(self):
+        """Ve las visitas programadas que llevan acompañamiento SST: SST/SIG, coordinación y dirección."""
+        return self.es_sst or self.es_supervisor
 
     @property
     def es_interno(self):

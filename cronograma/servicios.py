@@ -245,12 +245,17 @@ def aplazar_visita(ticket, autor, motivo, detalle, informar_cliente=False):
 
 # --- Documentos de los técnicos -------------------------------------------------------
 def documentos_para(actividad):
-    """(documentos a adjuntar, problemas) según los técnicos y si la actividad es en alturas."""
+    """(documentos a adjuntar, problemas) según los técnicos, el acompañante SST (si es usuario) y si la actividad es
+    en alturas."""
     tipos = list(DocumentoPersonal.TIPOS_SIEMPRE)
     if actividad.trabajo_alturas:
         tipos.append(DocumentoPersonal.Tipo.ALTURAS)
     adjuntos, problemas = [], []
-    for tecnico in actividad.tecnicos():
+    personas = actividad.tecnicos()
+    sst = actividad.acompanante_sst()  # 11/12/2026: quien acompaña por SST también entra a la sede
+    if sst and sst not in personas:
+        personas.append(sst)
+    for tecnico in personas:
         actuales = DocumentoPersonal.actuales(tecnico)
         nombre = tecnico.get_full_name() or tecnico.username
         for tipo in tipos:
@@ -297,6 +302,7 @@ def enviar_autorizacion(actividad, autor):
     base = settings.SITIO_URL.rstrip("/")
     enlace = base + reverse("cronograma:autorizacion", args=[token_autorizacion(actividad)])
     contexto = {"a": actividad, "cuando": cuando(actividad), "tecnicos": actividad.tecnicos(),
+                "acompanante_sst": actividad.acompanante_sst(),
                 "aceptar": enlace + "?r=aceptar", "rechazar": enlace + "?r=rechazar", "ticket": actividad.ticket,
                 "adjuntos": adjuntos}
     asunto = f"Autorización de ingreso · {actividad.cliente} · {formats.date_format(actividad.fecha, 'j M Y')}"
