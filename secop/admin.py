@@ -1,7 +1,7 @@
 from django.contrib import admin
 
-from .models import (Brecha, Certificacion, CodigoUNSPSC, DocumentoProceso, Evaluacion, ExperienciaContrato,
-                     PerfilEmpresa, PersonalClave, Proceso, RequisitoEvaluado)
+from .models import (Brecha, Certificacion, CodigoUNSPSC, DocumentoProceso, EjecucionAutomatica, Evaluacion,
+                     ExperienciaContrato, PerfilEmpresa, PersonalClave, Proceso, RequisitoEvaluado)
 
 
 class CodigoInline(admin.TabularInline):
@@ -39,3 +39,8 @@ class EvaluacionAdmin(admin.ModelAdmin):
 class BrechaAdmin(admin.ModelAdmin):
     list_display = ["nombre", "categoria", "estado", "responsable", "fecha_meta"]
     list_filter = ["estado", "categoria"]
+
+
+@admin.register(EjecucionAutomatica)
+class EjecucionAutomaticaAdmin(admin.ModelAdmin):
+    list_display = ["inicio", "nuevos", "documentos", "revisados", "pendientes"]

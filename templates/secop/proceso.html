@@ -22,10 +22,11 @@
         {% endif %}
         {% if evaluacion %}
           <div class="d-flex align-items-center gap-2 mb-2"><span class="badge fs-6 text-bg-{{ evaluacion.clase }}">{{ evaluacion.get_veredicto_display }}</span>
-            <span class="small text-muted-jn">{{ evaluacion.creada|date:"d/m/Y H:i" }} · con {{ evaluacion.get_base_display|lower }}{% if evaluacion.creada_por %} · {{ evaluacion.creada_por.get_full_name|default:evaluacion.creada_por.username }}{% endif %}</span></div>
+            <span class="small text-muted-jn">{{ evaluacion.creada|date:"d/m/Y H:i" }} · con {{ evaluacion.get_base_display|lower }}{% if evaluacion.creada_por %} · {{ evaluacion.creada_por.get_full_name|default:evaluacion.creada_por.username }}{% else %} · revisión automática{% endif %}</span></div>
           <p class="mb-2">{{ evaluacion.resumen }}</p>
           {% if evaluacion.recomendacion %}<p class="mb-2"><strong>Recomendación:</strong> {{ evaluacion.recomendacion }}</p>{% endif %}
           {% if evaluacion.informacion_faltante %}<div class="alert alert-info small py-2 mb-2"><strong>Para decidir falta:</strong> {{ evaluacion.informacion_faltante }}</div>{% endif %}
+          {% if evaluacion.base == "datos" and not p.cerrado %}<div class="alert alert-warning small py-2 mb-2">Esta revisión se hizo sin el pliego. El SECOP II pide resolver un captcha para mostrar los documentos de un proceso abierto, así que la plataforma no puede bajarlos sola. {% if p.url %}<a href="{{ p.url }}" target="_blank" rel="noopener">Abra el proceso en el SECOP</a>{% else %}Abra el proceso en el SECOP{% endif %}, descargue el pliego o el estudio previo y súbalo abajo: la siguiente revisión automática lo vuelve a revisar con el pliego.</div>{% endif %}
         {% endif %}
       </div>
       {% if requisitos %}
@@ -52,10 +53,10 @@
     <div class="card mb-4">
       <div class="card-header">Documentos del proceso</div>
       <div class="card-body">
-        <p class="small text-muted-jn">Suba el pliego de condiciones, el estudio previo o el anexo técnico en PDF (descárguelos del SECOP). La revisión los lee completos.</p>
+        <p class="small text-muted-jn">La plataforma baja sola los que salen en los datos abiertos del SECOP. Si no aparecen, suba aquí el pliego de condiciones, el estudio previo o el anexo técnico en PDF (descárguelos del SECOP). La revisión los lee completos.</p>
         {% for d in p.documentos.all %}
           <div class="d-flex justify-content-between align-items-center border-bottom py-1 small">
-            <span><i class="bi bi-file-earmark-pdf text-danger"></i> <a href="{{ d.archivo.url }}" target="_blank" rel="noopener">{{ d.nombre }}</a> <span class="text-muted-jn">· {{ d.paginas }} páginas · {{ d.subido|date:"d/m/Y" }}</span></span>
+            <span><i class="bi bi-file-earmark-pdf text-danger"></i> <a href="{{ d.archivo.url }}" target="_blank" rel="noopener">{{ d.nombre }}</a> <span class="text-muted-jn">· {{ d.paginas }} páginas · {{ d.subido|date:"d/m/Y" }}{% if d.id_documento_secop %} · bajado del SECOP{% endif %}</span></span>
             <form method="post" action="{% url 'secop:borrar_documento' d.pk %}" onsubmit="return confirm('¿Quitar este documento?');">{% csrf_token %}<button class="btn btn-sm btn-link text-danger p-0" title="Quitar"><i class="bi bi-trash"></i></button></form>
           </div>
         {% empty %}<p class="small mb-2">Aún no hay documentos.</p>{% endfor %}
