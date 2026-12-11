@@ -37,7 +37,7 @@ def sincronizar_usuario(usuario):
     from django.contrib.auth.models import Group
 
     grupo = Group.objects.filter(name=GRUPO_AREA_ADMINISTRATIVA).first() or asegurar_grupo()
-    if usuario.rol in (usuario.Rol.SUPERVISOR, usuario.Rol.DIRECCION) and usuario.is_active:
+    if (usuario.rol in (usuario.Rol.SUPERVISOR, usuario.Rol.DIRECCION) or usuario.tambien_coordinador) and usuario.is_active:
         usuario.groups.add(grupo)
     else:
         usuario.groups.remove(grupo)

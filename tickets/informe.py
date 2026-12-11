@@ -580,9 +580,9 @@ def firmante(borrador):
     from accounts.models import Usuario
 
     autor = borrador.creado_por
-    if autor and autor.rol == Usuario.Rol.SUPERVISOR:
+    if autor and autor.coordina_tecnica:
         return autor
-    coordinadores = Usuario.objects.filter(rol=Usuario.Rol.SUPERVISOR, is_active=True).order_by("pk")
+    coordinadores = Usuario.coordinadores().order_by("pk")
     return next((u for u in coordinadores if u.firma), None) or coordinadores.first() or autor
 
 

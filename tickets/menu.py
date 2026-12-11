@@ -1,7 +1,7 @@
 """Menú lateral según el rol (14/11/2026).
 
 Cada persona ve desplegadas las áreas que trabaja; las demás a las que tiene permiso quedan dentro de «Más áreas»,
-para abrirlas cuando las necesite. Así Miguel, Guana o Yeiber, aunque tengan acceso a todo, ven primero lo suyo, y
+para abrirlas cuando las necesite. Así Miguel, el coordinador técnico o Yeiber, aunque tengan acceso a todo, ven primero lo suyo, y
 Yuri o Sindy ven bodega y administrativa sin todo lo demás encima.
 
 - Los permisos no cambian: un enlace sale si antes salía. Solo cambia dónde queda y si arranca abierto.
@@ -95,6 +95,8 @@ def areas_propias(usuario):
     # Dirección que también va a visitas: lo técnico queda en «Más áreas» (su trabajo diario es aprobar y gestionar)
     if usuario.tambien_tecnico and usuario.rol != "direccion":
         areas.add("tecnica")
+    if getattr(usuario, "tambien_coordinador", False):
+        areas |= AREAS_DEL_ROL["supervisor"]
     for marca, area in (("tambien_comercial", "comercial"),
                         ("tambien_administrativo", "administrativa"), ("tambien_financiera", "financiera")):
         if getattr(usuario, marca, False):

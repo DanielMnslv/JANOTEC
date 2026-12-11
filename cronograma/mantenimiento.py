@@ -68,7 +68,7 @@ def _solicitante(plan):
 
     if plan.creado_por and plan.creado_por.is_active:
         return plan.creado_por
-    coordinadores = Usuario.objects.filter(is_active=True, rol=Usuario.Rol.SUPERVISOR).exclude(q_de_prueba()).order_by("pk")
+    coordinadores = Usuario.coordinadores().exclude(q_de_prueba()).order_by("pk")
     return coordinadores.first() or Usuario.objects.filter(is_active=True, is_superuser=True).order_by("pk").first()
 
 
@@ -191,7 +191,7 @@ def correos_coordinacion():
     from accounts.models import Usuario
     from accounts.prueba import q_de_prueba
 
-    correos = list(Usuario.objects.filter(is_active=True, rol=Usuario.Rol.SUPERVISOR).exclude(q_de_prueba())
+    correos = list(Usuario.coordinadores().exclude(q_de_prueba())
                    .exclude(email="").values_list("email", flat=True))
     return correos or [getattr(settings, "NOTIFICAR_SOPORTE_EMAIL", "")]
 

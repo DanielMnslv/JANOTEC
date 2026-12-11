@@ -1318,9 +1318,10 @@ def asociar_cliente(request):
 def _puede_editar_funcionario(editor, persona=None):
     if editor.is_superuser:
         return True
-    if editor.rol not in ("direccion", "supervisor"):
+    if not (editor.rol == "direccion" or editor.coordina_tecnica):
         return False
-    return persona is None or persona.pk == editor.pk or not (persona.is_superuser or persona.rol in ("direccion", "supervisor"))
+    return persona is None or persona.pk == editor.pk or not (persona.is_superuser or persona.rol == "direccion"
+                                                              or persona.coordina_tecnica)
 
 
 def _personas_sin_usuario():

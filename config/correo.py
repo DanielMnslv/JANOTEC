@@ -160,7 +160,7 @@ class TodoAPruebasBackend(RedirigirClientesBackend):
 
 # --- Quién envía: el correo sale con el nombre de quien hizo la acción --------------------------------
 # Todos los correos salen por un solo buzón autenticado en el SMTP de Plesk (DEFAULT_FROM_EMAIL). Lo que
-# cambia es el nombre visible («Juan Daniel Guana · JANOTEC») y el «Responder a», que apunta al correo
+# cambia es el nombre visible («Daniel Felipe Jiménez · JANOTEC») y el «Responder a», que apunta al correo
 # corporativo de esa persona: así quien recibe ve quién se lo mandó y le responde directo a ella.
 
 _actor = ContextVar("correo_actor", default=None)
