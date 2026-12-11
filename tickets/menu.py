@@ -185,6 +185,10 @@ def _grupos(request, datos):
     descargables = bool(disponibles(usuario)) and Enlace("Reportes en Excel", reverse("reportes_descargables"),
                                                         "bi-file-earmark-spreadsheet", u == "reportes_descargables")
     oportunidades = Enlace("Oportunidades", reverse("oportunidades"), "bi-graph-up-arrow", u == "oportunidades")
+    # Contratación pública (11/12/2026): procesos del SECOP II, revisión de requisitos y lo que nos falta (secop/)
+    from secop.permisos import ve_secop
+    secop = ve_secop(usuario) and Enlace("Contratación pública (SECOP)", reverse("secop:procesos"), "bi-bank",
+                                         ns == "secop")
 
     def comercial_pasos():
         """Comercial: radicar → gestión → levantamiento → propuesta (administrativa) → seguimiento → aprobada."""
@@ -209,7 +213,7 @@ def _grupos(request, datos):
             con_pestanas("Requerimientos", bandeja, "bi-briefcase",
                          ns == "comercial" and u not in (*MODULO_ADMINISTRATIVO, "nuevo"), etapas_bandeja,
                          ver=ns == "comercial" and u == "bandeja"),
-            oportunidades]
+            oportunidades, secop]
 
     def administrativa_pasos():
         """Administrativa: armar la propuesta → precios → aprobación de dirección → correcciones → enviadas."""
@@ -305,6 +309,7 @@ def _grupos(request, datos):
             grupo("gestion", "Gestión", "gestion",
                   Enlace("Indicadores", reverse("indicadores_centro"), "bi-graph-up", u in ("indicadores_centro", "indicadores_metas")),
                   descargables,
+                  not usuario.ve_comercial and secop,
                   Enlace("Ejemplos de redacción", reverse("redaccion_ejemplos"), "bi-mortarboard",
                          u in ("redaccion_ejemplos", "redaccion_ejemplo")),
                   Enlace("Configuración", reverse("admin:index"), "bi-gear"))
@@ -419,6 +424,7 @@ DESCRIPCIONES = {
     "Enviadas al cliente": "Propuestas ya enviadas.",
     "Propuestas": "Todas las propuestas.",
     "Catálogo de precios": "Precios de equipos y servicios para cotizar.",
+    "Contratación pública (SECOP)": "Procesos del SECOP II donde podemos participar y qué nos falta para cumplir.",
     "Tickets en bodega": "Tickets que necesitan material.",
     "Validar solicitudes de material": "Revise lo que pide el área técnica.",
     "Comprar lo que falta": "Órdenes de compra a proveedores.",

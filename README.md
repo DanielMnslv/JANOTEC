@@ -355,6 +355,24 @@ El despliegue de código no ejecuta estas cargas. Para que aparezcan en la
 plataforma, ejecute cada comando con su CSV en el entorno que usa el sitio,
 primero en simulación y luego con `--confirmar`.
 
+## Contratación pública (SECOP II)
+
+Módulo `secop` (menú Comercial → «Contratación pública (SECOP)»; también lo ve el Coordinador TIC en Gestión).
+Solo revisa y recomienda: postularse a un proceso se hace en el SECOP II.
+
+1. **Perfil de la empresa**: RUP y su vigencia, códigos UNSPSC inscritos, contratos de experiencia, certificaciones,
+   personal clave e indicadores financieros. Es lo que se compara con cada proceso.
+2. **Traer procesos**: consulta los datos abiertos del SECOP II en datos.gov.co (conjunto `p6dx-8zbt`) y guarda los
+   abiertos que coinciden con los códigos o las palabras del perfil, con una afinidad gratuita (sin IA) para ordenarlos.
+   Para hacerlo a diario: `python manage.py traer_secop --dias 3` en un cron.
+3. **Revisar si cumplimos**: en la ficha del proceso se sube el pliego en PDF y se pide la revisión a Claude, que
+   devuelve requisito por requisito si se cumple, por qué y qué falta.
+4. **Lo que nos falta**: lo que no se cumplió, sumado entre procesos (cuántas veces y por cuánto dinero), con estado,
+   responsable y fecha meta para capacitar, certificar o tramitar antes del próximo proceso.
+
+Variables en el `.env` del servidor (ver `.env.example`): `SECOP_API_KEY` (clave propia, solo para esta revisión),
+`SECOP_MODELO`, `SECOP_REVISIONES_POR_DIA` y, opcional, `SECOP_APP_TOKEN`. Tras desplegar: `python manage.py migrate`.
+
 ## Ideas para siguientes versiones
 - Tiempos de respuesta (SLA) por prioridad con alertas de vencimiento.
 - Notificaciones por WhatsApp (API de Meta / Twilio).

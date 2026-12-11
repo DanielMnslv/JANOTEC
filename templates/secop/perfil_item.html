@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block titulo %}{{ titulo }} · Perfil SECOP{% endblock %}
+{% block contenido %}
+<a href="{% url 'secop:perfil' %}#{{ lista }}" class="small text-decoration-none"><i class="bi bi-arrow-left"></i> Perfil de la empresa</a>
+<h1 class="h4 page-title mt-2 mb-3">{% if item %}Editar{% else %}Agregar{% endif %}: {{ titulo|lower }}</h1>
+<div class="card" style="max-width:720px">
+  <form method="post" enctype="multipart/form-data" class="card-body">{% csrf_token %}
+    {% for campo in form %}{% include "tickets/_campo.html" %}{% endfor %}
+    <div class="d-flex gap-2">
+      <button class="btn btn-primary"><i class="bi bi-check2"></i> Guardar</button>
+      <a href="{% url 'secop:perfil' %}#{{ lista }}" class="btn btn-light">Cancelar</a>
+      {% if item %}<button name="borrar" value="1" class="btn btn-outline-danger ms-auto" onclick="return confirm('¿Quitar del perfil?');"><i class="bi bi-trash"></i> Quitar</button>{% endif %}
+    </div>
+  </form>
+</div>
+{% endblock %}

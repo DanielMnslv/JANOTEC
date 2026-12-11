@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% load humanize %}
+{% block titulo %}Lo que nos falta · SECOP{% endblock %}
+{% block contenido %}
+<h1 class="h3 page-title mb-1">Lo que nos falta</h1>
+<p class="text-muted-jn mb-3">Cada requisito que no cumplimos en un proceso revisado queda aquí, sumado con los demás procesos donde faltó lo mismo. Lo que más se repite y más dinero deja por fuera es lo primero que conviene capacitar, certificar o tramitar.</p>
+{% include "secop/_nav.html" with seccion="brechas" %}
+<form method="get" class="mb-3"><select name="ver" class="form-select form-select-sm w-auto" onchange="this.form.submit()">
+  <option value="pendientes" {% if ver == 'pendientes' %}selected{% endif %}>Por atender y en trámite</option>
+  {% for valor, nombre in estados %}<option value="{{ valor }}" {% if ver == valor %}selected{% endif %}>{{ nombre }}</option>{% endfor %}
+  <option value="todas" {% if ver == 'todas' %}selected{% endif %}>Todas</option>
+</select></form>
+<div class="card"><div class="table-responsive"><table class="table table-hover mb-0 small align-middle">
+  <thead><tr><th>Qué nos falta</th><th>Tipo</th><th class="text-end">Procesos</th><th class="text-end">Valor de esos procesos</th><th>Estado</th><th>Responsable y meta</th></tr></thead>
+  <tbody>
+  {% for b in brechas %}
+    <tr>
+      <td><a href="{% url 'secop:brecha' b.pk %}" class="fw-medium text-decoration-none">{{ b.nombre }}</a>{% if b.accion %}<div class="text-muted-jn">{{ b.accion|truncatechars:120 }}</div>{% endif %}</td>
+      <td>{{ b.get_categoria_display }}</td>
+      <td class="text-end">{{ b.veces }}</td>
+      <td class="text-end text-nowrap">{% if b.en_juego %}${{ b.en_juego|intcomma }}{% else %}—{% endif %}</td>
+      <td>{{ b.get_estado_display }}</td>
+      <td>{{ b.responsable|default:"—" }}{% if b.fecha_meta %} · {{ b.fecha_meta|date:"d/m/Y" }}{% endif %}</td>
+    </tr>
+  {% empty %}<tr><td colspan="6" class="text-center py-4 text-muted-jn">Aún no hay nada aquí. Aparece al revisar procesos.</td></tr>{% endfor %}
+  </tbody>
+</table></div></div>
+{% endblock %}

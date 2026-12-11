@@ -1,0 +1,5 @@
+<ul class="nav nav-pills small mb-3">
+  <li class="nav-item"><a class="nav-link {% if seccion == 'procesos' %}active{% endif %}" href="{% url 'secop:procesos' %}"><i class="bi bi-bank"></i> Procesos</a></li>
+  <li class="nav-item"><a class="nav-link {% if seccion == 'brechas' %}active{% endif %}" href="{% url 'secop:brechas' %}"><i class="bi bi-mortarboard"></i> Lo que nos falta</a></li>
+  <li class="nav-item"><a class="nav-link {% if seccion == 'perfil' %}active{% endif %}" href="{% url 'secop:perfil' %}"><i class="bi bi-building-check"></i> Perfil de la empresa</a></li>
+</ul>

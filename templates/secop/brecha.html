@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% load humanize %}
+{% block titulo %}{{ b.nombre }} · Lo que nos falta{% endblock %}
+{% block contenido %}
+<a href="{% url 'secop:brechas' %}" class="small text-decoration-none"><i class="bi bi-arrow-left"></i> Lo que nos falta</a>
+<h1 class="h4 page-title mt-2 mb-3">{{ b.nombre }}</h1>
+<div class="row g-4">
+  <div class="col-lg-7">
+    <div class="card"><div class="card-header">Dónde nos faltó</div>
+      <ul class="list-group list-group-flush small">
+        {% for r in requisitos %}
+          <li class="list-group-item"><a href="{% url 'secop:proceso' r.evaluacion.proceso.pk %}" class="fw-medium">{{ r.evaluacion.proceso.entidad|truncatechars:70 }}</a>
+            <span class="text-muted-jn">· {{ r.evaluacion.creada|date:"d/m/Y" }}{% if r.evaluacion.proceso.precio_base %} · ${{ r.evaluacion.proceso.precio_base|intcomma }}{% endif %}</span>
+            <div>{{ r.requisito }}</div>{% if r.que_falta %}<div class="text-muted-jn">Falta: {{ r.que_falta }}</div>{% endif %}</li>
+        {% empty %}<li class="list-group-item text-muted-jn">Sin procesos.</li>{% endfor %}
+      </ul>
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="card"><div class="card-header">Plan para cumplir</div>
+      <form method="post" class="card-body">{% csrf_token %}
+        {% for campo in form %}{% include "tickets/_campo.html" %}{% endfor %}
+        <button class="btn btn-primary"><i class="bi bi-check2"></i> Guardar</button>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}
