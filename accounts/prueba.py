@@ -31,7 +31,7 @@ USUARIOS = [
     ("prueba.comercial", "Comercial", "comercial", {},
      "Radica requerimientos, pide el levantamiento técnico, entrega la propuesta, registra la respuesta del cliente."),
     ("prueba.coordinador", "Coordinador técnico", "supervisor", {},
-     "Hace de Juan Daniel Guana: recepciona, programa visitas, arma el informe técnico, autoriza la salida de material."),
+     "Hace de coordinador técnico (Coordinador TIC): recepciona, programa visitas, arma el informe técnico, autoriza la salida de material."),
     ("prueba.tecnico", "Técnico", "agente", {},
      "Va a la visita: devuelve el levantamiento, recibe el material y diligencia el acta."),
     ("prueba.administrativa", "Administrativa", "administrativo", {},

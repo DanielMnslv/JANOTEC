@@ -95,7 +95,7 @@ de volver a confirmar. La primera puesta en producción de esta función requier
 `python manage.py migrate` para habilitar el identificador de envío.
 
 ### Dos áreas, un mismo ticket
-La plataforma separa el **área técnica** (Juan Daniel Guana, coordinador) del **área comercial**. Cada una
+La plataforma separa el **área técnica** (Daniel Felipe Jiménez, Coordinador TIC) del **área comercial**. Cada una
 ve en su panel solo lo suyo; **Dirección** (Miguel Ángel Tibamoso) y el superusuario ven las dos.
 Un requerimiento comercial conserva **el mismo número `JNT-…`** de principio a fin mientras pasa de un área a otra,
 y el cliente lo sigue siempre desde *Mis solicitudes*:
@@ -103,7 +103,7 @@ y el cliente lo sigue siempre desde *Mis solicitudes*:
 1. **Comercial** radica la ficha (contacto, días en que no atiende, necesidad, calificación, presupuesto, anexos),
    la recibe del **cliente** («Solicitar cotización») o la convierte desde una **oportunidad** del acta.
    Puede ser de un **prospecto**; pasa a cliente cuando aprueba.
-2. Si hace falta visita, comercial pide **levantamiento técnico**: el ticket entra a la bandeja técnica de Guana,
+2. Si hace falta visita, comercial pide **levantamiento técnico**: el ticket entra a la bandeja técnica de coordinación,
    que asigna técnico y visita. El técnico **devuelve el resultado** (desde el ticket o marcando la casilla del acta)
    y el ticket vuelve a comercial. En un levantamiento no se puede «resolver»: solo devolver.
 3. Comercial adjunta la **propuesta (PDF)**; al marcarla enviada le llega al cliente por correo, que la

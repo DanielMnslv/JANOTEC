@@ -324,7 +324,7 @@ def informe_revisado(borrador, autor, aprobado, motivo=""):
     from accounts.models import Usuario
 
     ticket = borrador.ticket
-    destinos = list(Usuario.objects.filter(rol=Usuario.Rol.SUPERVISOR, is_active=True).values_list("email", flat=True))
+    destinos = list(Usuario.coordinadores().values_list("email", flat=True))
     if borrador.creado_por:
         destinos.append(borrador.creado_por.email)
     quien = autor.get_full_name() or autor.username
