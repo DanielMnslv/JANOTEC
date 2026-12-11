@@ -146,6 +146,11 @@ class Usuario(AbstractUser):
         "también técnico", default=False,
         help_text="Además de su rol (p. ej. dirección), va a visitas, recibe material y aparece en las listas de técnicos.",
     )
+    tambien_coordinador = models.BooleanField(
+        "también coordinador técnico (Coordinador TIC)", default=False,
+        help_text="Además de su rol (p. ej. administrador de la plataforma), coordina el área técnica: recibe los avisos "
+                  "de coordinación, firma los informes técnicos y aplaza visitas. Solo lo asigna un superusuario.",
+    )
     empresa = models.ForeignKey(
         Empresa,
         on_delete=models.PROTECT,
@@ -191,18 +196,38 @@ class Usuario(AbstractUser):
     @property
     def es_personal(self):
         """Personal del área técnica (técnicos, coordinador), dirección o superusuario."""
-        return self.is_superuser or self.tambien_tecnico or self.rol in (self.Rol.AGENTE, self.Rol.SUPERVISOR, self.Rol.DIRECCION)
+        return (self.is_superuser or self.tambien_tecnico or self.tambien_coordinador
+                or self.rol in (self.Rol.AGENTE, self.Rol.SUPERVISOR, self.Rol.DIRECCION))
+
+    @property
+    def coordina_tecnica(self):
+        """Es coordinador del área técnica (Coordinador TIC) por rol o con la marca «también coordinador técnico».
+
+        A diferencia de ``es_coordinador``, no basta con ser superusuario: es quien de verdad coordina.
+        """
+        return self.rol == self.Rol.SUPERVISOR or self.tambien_coordinador
+
+    @classmethod
+    def q_coordinadores(cls):
+        """Filtro de quienes coordinan el área técnica: rol coordinador o la marca «también coordinador técnico»."""
+        return models.Q(rol=cls.Rol.SUPERVISOR) | models.Q(tambien_coordinador=True)
+
+    @classmethod
+    def coordinadores(cls):
+        """Los coordinadores activos del área técnica (reciben sus avisos y firman sus informes)."""
+        return cls.objects.filter(cls.q_coordinadores(), is_active=True)
 
     @classmethod
     def tecnicos(cls):
         """Quienes pueden ir a una visita o recibir material: técnicos, coordinadores y quien tenga «también técnico»."""
-        return cls.objects.filter(models.Q(rol__in=[cls.Rol.AGENTE, cls.Rol.SUPERVISOR]) | models.Q(tambien_tecnico=True), is_active=True)
+        return cls.objects.filter(models.Q(rol__in=[cls.Rol.AGENTE, cls.Rol.SUPERVISOR]) | models.Q(tambien_tecnico=True)
+                                  | models.Q(tambien_coordinador=True), is_active=True)
 
     def save(self, *args, **kwargs):
         # El acceso a Configuración lo da el rol (los superusuarios siempre lo tienen)
         """Guarda el usuario; el acceso a Configuración (is_staff) lo da el rol: coordinador o dirección."""
         if not self.is_superuser:
-            self.is_staff = self.rol in (self.Rol.SUPERVISOR, self.Rol.DIRECCION)
+            self.is_staff = self.rol in (self.Rol.SUPERVISOR, self.Rol.DIRECCION) or self.tambien_coordinador
         super().save(*args, **kwargs)
 
     @property
@@ -212,13 +237,13 @@ class Usuario(AbstractUser):
 
     @property
     def es_coordinador(self):
-        """El coordinador del área técnica (Guana): solo él aplaza las visitas programadas."""
-        return self.is_superuser or self.rol == self.Rol.SUPERVISOR
+        """El coordinador del área técnica (Coordinador TIC): solo él aplaza las visitas programadas."""
+        return self.is_superuser or self.coordina_tecnica
 
     @property
     def es_supervisor(self):
         """Dirige el área técnica: asigna técnicos, fija prioridad, programa visitas."""
-        return self.is_superuser or self.rol in (self.Rol.SUPERVISOR, self.Rol.DIRECCION)
+        return self.is_superuser or self.coordina_tecnica or self.rol == self.Rol.DIRECCION
 
     @property
     def gestiona_horas_extras(self):
@@ -298,10 +323,16 @@ class Usuario(AbstractUser):
     @property
     def rol_corto(self):
         """Para la barra: «Dirección», «Área técnica», «Encargado»… (sin la aclaración entre paréntesis)."""
-        if self.is_superuser and self.rol != self.Rol.SUPERVISOR:
-            return "Admin"
         if self.rol == self.Rol.BODEGA and self.tambien_administrativo:
             return "Bodega y administrativa"
         if self.rol == self.Rol.BODEGA and self.tambien_comercial:
             return "Bodega y comercial"
-        return self.get_rol_display().split(" (")[0] + (" y técnico" if self.tambien_tecnico else "")
+        if self.is_superuser and self.rol != self.Rol.SUPERVISOR:
+            partes = ["Admin"]  # p. ej. «Admin, coordinador TIC y técnico»: las funciones que tiene en la plataforma
+        else:
+            partes = [self.get_rol_display().split(" (")[0]]
+        if self.tambien_coordinador and self.rol != self.Rol.SUPERVISOR:
+            partes.append("coordinador TIC")
+        if self.tambien_tecnico:
+            partes.append("técnico")
+        return partes[0] if len(partes) == 1 else ", ".join(partes[:-1]) + " y " + partes[-1]

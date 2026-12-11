@@ -16,6 +16,7 @@ from decimal import Decimal
 from django.conf import settings
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
+from django.db.models import Q
 
 from accounts.models import Usuario
 from tickets import notificaciones as notif
@@ -147,7 +148,10 @@ def faltantes(solicitud):
 def _correos(roles):
     """Correos de quienes firman cada rol (si no hay, el buzón administrativo o de soporte)."""
     por_rol = {R.BODEGA: "bodega", R.COORDINADOR: "supervisor", R.DIRECCION: "direccion"}
-    correos = list(Usuario.objects.filter(is_active=True, rol__in=[por_rol[r] for r in roles]).exclude(email="")
+    filtro = Q(rol__in=[por_rol[r] for r in roles])
+    if R.COORDINADOR in roles:
+        filtro |= Q(tambien_coordinador=True)
+    correos = list(Usuario.objects.filter(filtro, is_active=True).exclude(email="")
                    .values_list("email", flat=True))
     return correos or [c for c in (settings.NOTIFICAR_ADMINISTRATIVA_EMAIL, settings.NOTIFICAR_SOPORTE_EMAIL) if c]
 
@@ -404,7 +408,7 @@ def revisar_compras(autor=None):
 def rol_de(usuario):
     if usuario.rol == "bodega":
         return R.BODEGA
-    if usuario.rol == "supervisor":
+    if usuario.rol == "supervisor" or usuario.tambien_coordinador:
         return R.COORDINADOR
     if usuario.rol == "direccion":
         return R.DIRECCION
