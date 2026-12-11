@@ -332,6 +332,16 @@ class Actividad(models.Model):
         material = material_para_instalacion(self.ticket)
         return material if material["hay"] else None
 
+    @staticmethod
+    def con_aprobadores(ticket, correos):
+        """Quien aprueba el ingreso en el cliente (p. ej. Fernando Currea) va primero; sin repetir correos."""
+        todos, vistos = [], set()
+        for c in [*(ticket.empresa.correos_aprobacion if ticket and ticket.empresa_id else []), *correos]:
+            if c.lower() not in vistos:
+                vistos.add(c.lower())
+                todos.append(c)
+        return todos
+
     @classmethod
     def valores_desde_ticket(cls, ticket):
         """Lo que se llena solo al arrastrar el ticket al cronograma."""
@@ -343,7 +353,8 @@ class Actividad(models.Model):
         valores = {
             "cliente": ticket.empresa.razon_social, "sede": ticket.sede.nombre if ticket.sede else "",
             "actividad": ticket.descripcion, "tipo": tipo, "linea": cls.linea_para(ticket.categoria),
-            "notificar_a": " ; ".join(ticket.correos_respuesta), "trabajo_alturas": ticket.trabajo_alturas,
+            "notificar_a": " ; ".join(Actividad.con_aprobadores(ticket, ticket.correos_respuesta)),
+            "trabajo_alturas": ticket.trabajo_alturas,
             "sst": ticket.acompanamiento_sst, "sst_trabajo": "trabajos en alturas" if ticket.trabajo_alturas else "",
             # La jornada que pidió el cliente (la tarde no aplica el sábado)
             "hora_inicio": "14:00" if ticket.jornada == "tarde" else "08:00",

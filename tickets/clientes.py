@@ -81,7 +81,8 @@ class EmpresaForm(BootstrapMixin, forms.ModelForm):
     """Datos del cliente (empresa). La razón social no se repite y el NIT vacío queda como «sin NIT»."""
     class Meta:
         model = Empresa
-        fields = ["razon_social", "nit", "sector", "ciudad", "direccion", "telefono", "email_contacto", "es_del_grupo", "activa"]
+        fields = ["razon_social", "nit", "sector", "ciudad", "direccion", "telefono", "email_contacto", "aprueban_ingreso",
+                  "es_del_grupo", "activa"]
         labels = {"activa": "Activo (se sugiere al radicar y programar tickets)"}
 
     def __init__(self, *args, **kwargs):

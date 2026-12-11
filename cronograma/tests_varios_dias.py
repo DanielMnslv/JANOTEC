@@ -104,3 +104,31 @@ class SstDosBuzonesTests(BaseCronograma):
         self.assertEqual(sorted(hse[0].to), ["p.martinez@seguridadjano.com", "sst@janotec.app"])
         a.refresh_from_db()
         self.assertIsNotNone(a.sst_enviada)
+
+
+class QuienApruebaElIngresoTests(BaseCronograma):
+    """11/12/2026: en Gases del Llano, Gases del Cusiana y Bioagrícola el ingreso lo aprueba Fernando Currea:
+    va en «Notificar a» al programar y, si alguien lo quitó, igual recibe la autorización."""
+
+    def test_aprobador_al_programar_y_al_enviar(self):
+        from django.core import mail
+
+        from accounts.models import Usuario
+
+        from .models import Actividad
+
+        empresa = self.ticket.empresa
+        empresa.aprueban_ingreso = "fcurrea@grupodellano.com"
+        empresa.save()
+        self.assertEqual(Actividad.valores_desde_ticket(self.ticket)["notificar_a"].split(" ; ")[0], "fcurrea@grupodellano.com")
+        self.programar(proximo(1))
+        a = Actividad.objects.get()
+        a.notificar_a = "otro@cliente.co"
+        a.save()
+        mail.outbox.clear()
+        servicios.enviar_autorizacion(a, Usuario.objects.filter(rol="supervisor").first())
+        correo = next(m for m in mail.outbox if "Autorización de ingreso" in m.subject)
+        self.assertEqual(correo.to, ["fcurrea@grupodellano.com"])
+        self.assertIn("otro@cliente.co", correo.cc)
+        a.refresh_from_db()
+        self.assertTrue(a.notificar_a.startswith("fcurrea@grupodellano.com"))

@@ -23,7 +23,7 @@ from django.db import transaction
 
 from accounts.models import Empresa, Sede
 
-CAMPOS_EMPRESA = ["nit", "ciudad", "direccion", "telefono", "email_contacto", "codigo"]
+CAMPOS_EMPRESA = ["nit", "ciudad", "direccion", "telefono", "email_contacto", "codigo", "aprueban_ingreso"]
 CAMPOS_SEDE = ["departamento", "ciudad", "direccion", "abonado", "contacto_nombre", "contacto_cargo",
                "contacto_telefono", "contacto_email"]
 PALABRAS_VACIAS = {"SEDE", "DE", "DEL", "LA", "LAS", "EL", "LOS", "Y"}

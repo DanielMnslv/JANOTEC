@@ -288,6 +288,11 @@ def enviar_autorizacion(actividad, autor):
     Adjunta el documento de identidad y los aportes a seguridad social de cada técnico y,
     si la actividad es en alturas, sus certificados de trabajo seguro en alturas.
     """
+    # 11/12/2026: quien aprueba el ingreso en el cliente siempre la recibe, aunque no esté en «Notificar a»
+    correos = Actividad.con_aprobadores(actividad.ticket, actividad.correos)
+    if not actividad.es_interna and correos != actividad.correos:
+        actividad.notificar_a = " ; ".join(correos)[:500]
+        actividad.save(update_fields=["notificar_a"])
     adjuntos, problemas = documentos_para(actividad)
     base = settings.SITIO_URL.rstrip("/")
     enlace = base + reverse("cronograma:autorizacion", args=[token_autorizacion(actividad)])

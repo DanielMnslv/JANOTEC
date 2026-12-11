@@ -21,6 +21,11 @@ class Empresa(models.Model):
     direccion = models.CharField("dirección", max_length=200, blank=True)
     telefono = models.CharField("teléfono", max_length=50, blank=True)
     email_contacto = models.EmailField("correo de contacto", blank=True)
+    # 11/12/2026: p. ej. Gases del Llano, Gases del Cusiana y Bioagrícola: todo ingreso lo aprueba Fernando Currea
+    aprueban_ingreso = models.CharField(
+        "aprueba el ingreso del personal", max_length=300, blank=True,
+        help_text="Correo(s) de quien autoriza el ingreso de los técnicos. Se incluyen siempre en la autorización "
+                  "de ingreso de las visitas de este cliente. Varios, separados por «;».")
     activa = models.BooleanField(default=True)
     es_del_grupo = models.BooleanField(
         "empresa del grupo JANOTEC", default=False,
@@ -39,6 +44,10 @@ class Empresa(models.Model):
 
     def __str__(self):
         return self.razon_social
+
+    @property
+    def correos_aprobacion(self):
+        return [c.strip() for c in self.aprueban_ingreso.replace(",", ";").split(";") if c.strip()]
 
     @property
     def encargado(self):
