@@ -373,6 +373,28 @@ Solo revisa y recomienda: postularse a un proceso se hace en el SECOP II.
 Variables en el `.env` del servidor (ver `.env.example`): `SECOP_API_KEY` (clave propia, solo para esta revisión),
 `SECOP_MODELO`, `SECOP_REVISIONES_POR_DIA` y, opcional, `SECOP_APP_TOKEN`. Tras desplegar: `python manage.py migrate`.
 
+## Asistente del Coordinador TIC
+
+Módulo `asistente` (menú Gestión → «Asistente del coordinador»; solo el Coordinador TIC y Dirección). Solo explica y
+propone: no cambia tickets, no escribe a clientes y no toca la configuración.
+
+1. **Preguntar**: responde cómo funciona la plataforma con la guía `asistente/guia/guia.md` y con «Lo aprendido».
+   Cada respuesta se puede marcar como útil o no, con lo que faltó.
+2. **Alertas** (sin IA, gratis): tickets quietos o sin recepcionar, visitas de los próximos 7 días sin autorización,
+   técnico, vehículo o viáticos, documentos del personal por vencer, aplazamientos repetidos, calificaciones bajas,
+   sedes que reinciden y datos incompletos.
+3. **Informes de mejora**: compara la semana con la anterior, propone mejoras y las envía por correo con la plantilla
+   con diseño. Las sugerencias hechas, en curso o descartadas no se repiten. Para el envío de los lunes:
+   `0 7 * * 1  python manage.py informe_mejora` en el cron (`--simular` lo muestra sin guardar ni gastar IA).
+4. **Lo aprendido**: reglas y lecciones que guarda el coordinador; el asistente las usa en respuestas e informes.
+
+Así aprende: no se reentrena ningún modelo; cada respuesta e informe usa la guía, lo aprendido, las valoraciones y el
+estado de las sugerencias anteriores. Si cambia la forma de trabajar, actualice la guía.
+
+Variables en el `.env` del servidor (ver `.env.example`): `ASISTENTE_API_KEY` (clave propia, solo para el asistente),
+`ASISTENTE_MODELO`, `ASISTENTE_TOPE_DIARIO` y `ASISTENTE_INFORME_PARA`. Sin clave funciona igual, pero sin IA.
+Usa la conexión compartida `config/ia.py`. Tras desplegar: `python manage.py migrate`.
+
 ## Ideas para siguientes versiones
 - Tiempos de respuesta (SLA) por prioridad con alertas de vencimiento.
 - Notificaciones por WhatsApp (API de Meta / Twilio).

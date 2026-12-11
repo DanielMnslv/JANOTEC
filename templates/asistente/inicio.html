@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block titulo %}Asistente del coordinador{% endblock %}
+{% block contenido %}
+<h1 class="h3 page-title mb-1">Asistente del coordinador</h1>
+<p class="text-muted-jn mb-3">Pregunte cómo funciona algo de la plataforma, revise lo que se está quedando atrás y lea las mejoras que propone cada semana. El asistente solo explica y propone: no cambia nada.{% if not ia %} La IA aún no está activada en el servidor, así que responde con la guía y arma los informes con reglas.{% endif %}</p>
+{% include "asistente/_nav.html" %}
+
+{% if pestana == "preguntar" %}
+<div class="card mb-3"><div class="card-body">
+  <form method="post" action="{% url 'asistente:preguntar' %}">{% csrf_token %}
+    <label class="form-label fw-medium" for="id_pregunta">{{ form.pregunta.label }}</label>
+    {{ form.pregunta }}
+    <button class="btn btn-primary btn-sm mt-2"><i class="bi bi-send"></i> Preguntar</button>
+  </form>
+</div></div>
+{% if actual %}
+<div class="card mb-3 border-primary"><div class="card-body">
+  <div class="text-muted-jn small mb-1">{{ actual.pregunta }}</div>
+  <div style="white-space: pre-line">{{ actual.respuesta }}</div>
+  {% if actual.secciones %}<div class="text-muted-jn small mt-2">Según: {{ actual.secciones }}</div>{% endif %}
+  <form method="post" action="{% url 'asistente:valorar' actual.pk %}" class="d-flex flex-wrap gap-2 align-items-center mt-3">{% csrf_token %}
+    <span class="small">¿Le sirvió?</span>
+    <input type="text" name="comentario" maxlength="300" class="form-control form-control-sm w-auto flex-grow-1" placeholder="Si no, ¿qué faltó? (opcional)" value="{{ actual.comentario }}">
+    <button name="utilidad" value="util" class="btn btn-sm {% if actual.utilidad == 'util' %}btn-success{% else %}btn-outline-success{% endif %}"><i class="bi bi-hand-thumbs-up"></i> Sí</button>
+    <button name="utilidad" value="no_util" class="btn btn-sm {% if actual.utilidad == 'no_util' %}btn-danger{% else %}btn-outline-danger{% endif %}"><i class="bi bi-hand-thumbs-down"></i> No</button>
+  </form>
+</div></div>
+{% endif %}
+{% if consultas %}
+<h2 class="h6 mt-4">Sus preguntas recientes</h2>
+<div class="list-group small">
+  {% for c in consultas %}<a class="list-group-item list-group-item-action" href="{% url 'asistente:inicio' %}?pestana=preguntar&consulta={{ c.pk }}">{{ c.pregunta|truncatechars:120 }} <span class="text-muted-jn">· {{ c.creada|date:"d/m H:i" }}{% if c.utilidad == 'no_util' %} · no sirvió{% endif %}</span></a>{% endfor %}
+</div>
+{% endif %}
+
+{% elif pestana == "alertas" %}
+{% for a in alertas %}
+<div class="card mb-3 {% if a.gravedad == 'alta' %}border-warning{% endif %}"><div class="card-body">
+  <h2 class="h6 mb-1">{{ a.titulo }} <span class="badge text-bg-secondary">{{ a.total }}</span></h2>
+  <p class="text-muted-jn small mb-2">{{ a.ayuda }}</p>
+  <ul class="small mb-0">
+    {% for texto, url in a.items %}<li>{% if url %}<a href="{{ url }}">{{ texto }}</a>{% else %}{{ texto }}{% endif %}</li>{% endfor %}
+    {% if a.total > a.items|length %}<li class="text-muted-jn">{{ a.total }} en total; se muestran los primeros.</li>{% endif %}
+  </ul>
+</div></div>
+{% empty %}
+<div class="card"><div class="card-body text-center py-4 text-muted-jn">Todo al día: no hay nada quedándose atrás.</div></div>
+{% endfor %}
+
+{% elif pestana == "informes" %}
+<form method="post" action="{% url 'asistente:generar_informe' %}" class="mb-3">{% csrf_token %}
+  <button class="btn btn-outline-primary btn-sm"><i class="bi bi-clipboard-plus"></i> Armar el informe de los últimos 7 días</button>
+  <span class="text-muted-jn small ms-2">El informe automático llega por correo cada lunes.</span>
+</form>
+<div class="card"><div class="table-responsive"><table class="table table-hover mb-0 small align-middle">
+  <thead><tr><th>Periodo</th><th>Resumen</th><th class="text-end">Sugerencias</th><th>Redactado</th></tr></thead>
+  <tbody>
+  {% for i in informes %}
+    <tr>
+      <td class="text-nowrap"><a href="{% url 'asistente:informe' i.pk %}" class="fw-medium text-decoration-none">{{ i.desde|date:"d/m" }} al {{ i.hasta|date:"d/m/Y" }}</a></td>
+      <td>{{ i.resumen|truncatechars:160 }}</td>
+      <td class="text-end">{{ i.sugerencias.all|length }}</td>
+      <td>{% if i.con_ia %}Con IA{% else %}Con reglas{% endif %}</td>
+    </tr>
+  {% empty %}<tr><td colspan="4" class="text-center py-4 text-muted-jn">Aún no hay informes.</td></tr>{% endfor %}
+  </tbody>
+</table></div></div>
+
+{% else %}
+<p class="small">Lo que guarde aquí lo usa el asistente en cada respuesta y en cada informe, por encima de la guía. Sirve para reglas de clientes, acuerdos del equipo y lecciones que no deben olvidarse.</p>
+<a href="{% url 'asistente:nota_nueva' %}" class="btn btn-primary btn-sm mb-3"><i class="bi bi-plus-lg"></i> Enseñar algo nuevo</a>
+<div class="card"><div class="table-responsive"><table class="table table-hover mb-0 small align-middle">
+  <thead><tr><th>Qué aprendió</th><th>Módulo</th><th>En uso</th></tr></thead>
+  <tbody>
+  {% for n in notas %}
+    <tr>
+      <td><a href="{% url 'asistente:nota' n.pk %}" class="fw-medium text-decoration-none">{{ n.titulo }}</a><div class="text-muted-jn">{{ n.texto|truncatechars:140 }}</div></td>
+      <td>{{ n.get_modulo_display }}</td>
+      <td>{% if n.activa %}Sí{% else %}No{% endif %}</td>
+    </tr>
+  {% empty %}<tr><td colspan="3" class="text-center py-4 text-muted-jn">Todavía no le ha enseñado nada.</td></tr>{% endfor %}
+  </tbody>
+</table></div></div>
+{% endif %}
+{% endblock %}

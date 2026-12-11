@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block titulo %}Informe de mejora · Asistente{% endblock %}
+{% block contenido %}
+<h1 class="h3 page-title mb-1">Informe de mejora del {{ informe.desde|date:"d/m" }} al {{ informe.hasta|date:"d/m/Y" }}</h1>
+<p class="text-muted-jn mb-3">{% if informe.con_ia %}Redactado con IA{% else %}Armado con reglas, sin IA{% endif %}{% if informe.enviado_a %} · enviado a {{ informe.enviado_a }}{% endif %}. <a href="{% url 'asistente:inicio' %}?pestana=informes">Ver todos</a></p>
+<div class="card mb-3"><div class="card-body"><p class="mb-0">{{ informe.resumen }}</p></div></div>
+<div class="card mb-3"><div class="table-responsive"><table class="table mb-0 small">
+  <thead><tr><th>Cifra</th><th class="text-end">Esta semana</th><th class="text-end">Semana anterior</th></tr></thead>
+  <tbody>
+    <tr><td>Tickets nuevos</td><td class="text-end">{{ actual.tickets_creados }}</td><td class="text-end">{{ anterior.tickets_creados }}</td></tr>
+    <tr><td>Tickets cerrados</td><td class="text-end">{{ actual.tickets_cerrados }}</td><td class="text-end">{{ anterior.tickets_cerrados }}</td></tr>
+    <tr><td>Días promedio hasta el cierre</td><td class="text-end">{{ actual.dias_promedio_hasta_cierre|default:"—" }}</td><td class="text-end">{{ anterior.dias_promedio_hasta_cierre|default:"—" }}</td></tr>
+    <tr><td>Calificación promedio</td><td class="text-end">{{ actual.calificacion_promedio|default:"—" }}</td><td class="text-end">{{ anterior.calificacion_promedio|default:"—" }}</td></tr>
+    <tr><td>Aplazamientos</td><td class="text-end">{{ actual.aplazamientos }}</td><td class="text-end">{{ anterior.aplazamientos }}</td></tr>
+    <tr><td>Actividades programadas</td><td class="text-end">{{ actual.actividades_programadas }}</td><td class="text-end">{{ anterior.actividades_programadas }}</td></tr>
+    <tr><td>Autorizaciones rechazadas</td><td class="text-end">{{ actual.autorizaciones_rechazadas }}</td><td class="text-end">{{ anterior.autorizaciones_rechazadas }}</td></tr>
+  </tbody>
+</table></div></div>
+<h2 class="h5 mt-4">Sugerencias</h2>
+<p class="text-muted-jn small">Marque cada una. Las hechas, en curso o descartadas no se vuelven a proponer.</p>
+{% for s in informe.sugerencias.all %}
+<div class="card mb-2"><div class="card-body">
+  <h3 class="h6 mb-1">{{ forloop.counter }}. {{ s.titulo }} {% if s.area %}<span class="badge text-bg-light">{{ s.area }}</span>{% endif %}</h3>
+  <p class="small mb-2">{{ s.detalle }}</p>
+  <form method="post" action="{% url 'asistente:sugerencia' s.pk %}" class="d-flex flex-wrap gap-2">{% csrf_token %}
+    <select name="estado" class="form-select form-select-sm w-auto">{% for valor, nombre in estados %}<option value="{{ valor }}" {% if s.estado == valor %}selected{% endif %}>{{ nombre }}</option>{% endfor %}</select>
+    <input type="text" name="motivo" maxlength="300" value="{{ s.motivo }}" class="form-control form-control-sm w-auto flex-grow-1" placeholder="Nota (opcional): por qué se descarta, quién lo hace…">
+    <button class="btn btn-sm btn-outline-primary">Guardar</button>
+  </form>
+</div></div>
+{% empty %}<p class="text-muted-jn">Esta semana no hubo sugerencias.</p>{% endfor %}
+{% endblock %}
