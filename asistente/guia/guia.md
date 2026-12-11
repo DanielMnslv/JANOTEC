@@ -50,7 +50,7 @@ Flujo de la semana: el coordinador programa las actividades; al programar puede 
 
 Documentos del personal: cada técnico tiene documento de identidad, aportes a seguridad social (cambia cada mes) y certificado de trabajo seguro en alturas, con fecha de vigencia. Van adjuntos a la autorización de ingreso; el de alturas solo si la actividad es en alturas. Un documento vencido puede frenar una visita.
 
-Planes de mantenimiento: cada sede puede tener planes por sistema, con fecha del próximo mantenimiento, contrato y su vencimiento. La plataforma genera el ticket de mantenimiento 15 días antes (MANTENIMIENTO_DIAS_ANTES) y lleva el registro de ejecuciones.
+Planes de mantenimiento: cada sede puede tener planes por sistema (CCTV, alarma, control de acceso…), con frecuencia (mensual, trimestral, semestral o anual), fecha del próximo mantenimiento y contrato opcional. Se manejan en «Clientes y sedes». Quince días antes (MANTENIMIENTO_DIAS_ANTES) la plataforma avisa a coordinación por correo y en Mi día; ya no crea el ticket sola. Coordinación lo crea con «Programar mantenimiento» en la ficha de la sede, y el ticket lleva la lista de equipos instalados de ese sistema. Al programarlo, la fecha siguiente se corre según la frecuencia; con el contrato vencido el ticket lo advierte.
 
 Equipos instalados: inventario de equipos por sede (tipo, marca, modelo, serial, ubicación, si es del cliente o de JANOTEC).
 
@@ -110,7 +110,7 @@ Qué vigilar: revisar Mi día al empezar la jornada y los indicadores una vez po
 
 ## Tareas automáticas y despliegue
 
-Algunas tareas corren solas porque el servidor las programa (cron). Si una no está programada, esa parte deja de funcionar sin avisar: cerrar_resueltos (cada hora), enviar_cronograma (jueves), generar_mantenimientos, alerta_stock (semanal), avisar_propuestas_sin_respuesta, traer_secop (diario) e informe_mejora (lunes, informe del asistente).
+Algunas tareas corren solas porque el servidor las programa (cron). Si una no está programada, esa parte deja de funcionar sin avisar: cerrar_resueltos (cada hora), enviar_cronograma (jueves en la tarde), generar_mantenimientos (diario, avisa los mantenimientos que llegan), alerta_stock (semanal), avisar_propuestas_sin_respuesta (diario), traer_secop (diario) e informe_mejora (lunes, informe del asistente).
 
 Despliegue: el README describe que cada cambio en main de GitHub llega al servidor por Plesk Git, que migra, recoge estáticos y reinicia, con actualizar.sh como respaldo. En diciembre de 2026 el código también se ha copiado y migrado a mano con /opt/plesk/python/3/bin/python3.10 como usuario y.prada. Conviene dejar un solo método claro.
 
