@@ -55,7 +55,7 @@ class UsuarioAdmin(UserAdmin):
         # Superusuarios y otros supervisores los gestiona solo el superusuario.
         from django.db.models import Q
         return qs.filter(Q(is_superuser=False, rol__in=[Usuario.Rol.CLIENTE, Usuario.Rol.AGENTE, Usuario.Rol.COMERCIAL, Usuario.Rol.CENTRAL,
-                                                                 Usuario.Rol.BODEGA])
+                                                                 Usuario.Rol.BODEGA, Usuario.Rol.SST])
                          | Q(pk=request.user.pk))
 
     def get_readonly_fields(self, request, obj=None):

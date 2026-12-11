@@ -40,6 +40,7 @@ urlpatterns = [
     path("horas-extras/<int:pk>/corregir/", views.horas_extras_corregir, name="horas_extras_corregir"),
     path("horas-extras/<int:pk>/foto/<str:cual>/", views.horas_extras_foto, name="horas_extras_foto"),
     path("documentos/mios/", views.documentos_tecnico, name="mis_documentos"),
+    path("sst/", views.acompanamientos_sst, name="acompanamientos_sst"),
     path("documentos/<int:pk>/", views.documentos_tecnico, name="documentos_tecnico"),
     path("documentos/archivo/<int:pk>/", views.documento_descargar, name="documento"),
 ]

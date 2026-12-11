@@ -122,6 +122,7 @@ Las **oportunidades** que reportan los técnicos llegan al área comercial, no a
 | **Área comercial** | Requerimientos comerciales y oportunidades: radica, pide levantamientos, envía propuestas y traspasa a instalación. No ve los tickets técnicos puros |
 | **Encargado (técnico)** | Solo sus tickets asignados: respuestas al cliente, notas internas, actas y avance de estado. No asigna ni cambia prioridad |
 | **Central de atención** | Registra solicitudes a nombre de cualquier cliente y sigue las que registró |
+| **SST y SIG** | Ve las visitas con acompañamiento SST (HSE) y mantiene sus documentos en *Mis documentos*; cuando acompaña una visita, su identificación y seguridad social van con la autorización de ingreso. No entra al cronograma ni a los tickets |
 | **Cliente** | Su propio usuario: **Mis solicitudes** (técnicas y comerciales), **Radicar solicitud** y **Solicitar cotización**. Limitado a su empresa |
 
 En **Configuración** (grupo «Área administrativa», asignado automáticamente por el rol) el coordinador

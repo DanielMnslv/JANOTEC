@@ -150,6 +150,8 @@ def inicio(request):
         return redirect("comercial:propuestas")
     if request.user.es_financiera:
         return redirect("inventario:financiera")
+    if request.user.es_sst:  # 11/12/2026: SST y SIG
+        return redirect("cronograma:acompanamientos_sst")
     return redirect("mis_tickets")  # cliente y central de atención
 
 

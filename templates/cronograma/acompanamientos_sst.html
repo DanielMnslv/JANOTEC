@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block titulo %}Acompañamientos SST{% endblock %}
+{% block contenido %}
+<h1 class="h3 page-title mb-1">Acompañamientos SST</h1>
+<p class="text-muted-jn mb-3">Visitas programadas que llevan acompañamiento SST (HSE), de hoy en adelante. Coordinación las programa en el cronograma y la solicitud le llega por correo.{% if user.es_sst %} Sus documentos van con cada autorización de ingreso: manténgalos al día en <a href="{% url 'cronograma:mis_documentos' %}">Mis documentos</a>.{% endif %}</p>
+{% if user.es_sst %}
+<div class="mb-3">
+  {% if todas %}<a class="btn btn-sm btn-outline-primary" href="{% url 'cronograma:acompanamientos_sst' %}">Solo las mías</a>
+  {% else %}<a class="btn btn-sm btn-outline-primary" href="?todas=1">Ver todas</a>{% endif %}
+</div>
+{% endif %}
+<div class="card">
+  <div class="table-responsive">
+    <table class="table table-hover mb-0 align-middle">
+      <thead><tr><th>Cuándo</th><th>Cliente y sede</th><th>Actividad</th><th>Técnicos</th><th>Persona HSE</th><th>Solicitud HSE</th></tr></thead>
+      <tbody>
+      {% for f in filas %}
+        <tr>
+          <td class="text-nowrap">{{ f.cuando }}<div class="small text-muted-jn">{{ f.a.sst_duracion }}</div></td>
+          <td><strong>{{ f.a.cliente }}</strong>{% if f.a.sede %}<div class="small text-muted-jn">{{ f.a.sede }}</div>{% endif %}</td>
+          <td>{{ f.a.actividad|truncatechars:120 }}{% if f.a.sst_trabajo %}<div class="small text-muted-jn">{{ f.a.sst_trabajo }}</div>{% endif %}{% if f.a.trabajo_alturas %}<div><span class="badge text-bg-warning">Alturas</span></div>{% endif %}</td>
+          <td>{% for t in f.tecnicos %}{{ t.get_full_name|default:t.username }}{% if not forloop.last %}, {% endif %}{% empty %}<span class="text-muted-jn">Sin asignar</span>{% endfor %}</td>
+          <td>{% if f.acompanante %}{{ f.acompanante.get_full_name|default:f.acompanante.username }}{% elif f.a.sst_persona %}{{ f.a.sst_persona }}{% else %}<span class="text-muted-jn">Por definir</span>{% endif %}</td>
+          <td>{% if f.a.sst_enviada %}Enviada {{ f.a.sst_enviada|date:"d/m/Y H:i" }}{% else %}<span class="text-muted-jn">Aún no</span>{% endif %}</td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="6" class="text-center py-4 text-muted-jn">No hay visitas con acompañamiento SST programadas.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
