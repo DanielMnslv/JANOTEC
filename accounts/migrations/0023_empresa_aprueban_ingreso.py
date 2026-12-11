@@ -14,7 +14,7 @@ def fernando(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
-    dependencies = [("accounts", "0021_sigue_propuestas")]
+    dependencies = [("accounts", "0022_coordinador_tic_daniel_jimenez")]
 
     operations = [
         migrations.AddField(
