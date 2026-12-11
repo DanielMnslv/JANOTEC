@@ -189,6 +189,10 @@ def _grupos(request, datos):
     from secop.permisos import ve_secop
     secop = ve_secop(usuario) and Enlace("Contratación pública (SECOP)", reverse("secop:procesos"), "bi-bank",
                                          ns == "secop")
+    # Asistente del Coordinador TIC (11/12/2026): preguntar, alertas, informes de mejora y lo aprendido (asistente/)
+    from asistente.permisos import ve_asistente
+    asistente = ve_asistente(usuario) and Enlace("Asistente del coordinador", reverse("asistente:inicio"), "bi-robot",
+                                                 ns == "asistente")
 
     def comercial_pasos():
         """Comercial: radicar → gestión → levantamiento → propuesta (administrativa) → seguimiento → aprobada."""
@@ -307,6 +311,7 @@ def _grupos(request, datos):
             grupo("financiera", "Área financiera", "financiera", *pasos(financiera))
         if usuario.es_supervisor:
             grupo("gestion", "Gestión", "gestion",
+                  asistente,
                   Enlace("Indicadores", reverse("indicadores_centro"), "bi-graph-up", u in ("indicadores_centro", "indicadores_metas")),
                   descargables,
                   not usuario.ve_comercial and secop,
@@ -425,6 +430,7 @@ DESCRIPCIONES = {
     "Propuestas": "Todas las propuestas.",
     "Catálogo de precios": "Precios de equipos y servicios para cotizar.",
     "Contratación pública (SECOP)": "Procesos del SECOP II donde podemos participar y qué nos falta para cumplir.",
+    "Asistente del coordinador": "Pregunte cómo funciona la plataforma, vea alertas y las mejoras de cada semana.",
     "Tickets en bodega": "Tickets que necesitan material.",
     "Validar solicitudes de material": "Revise lo que pide el área técnica.",
     "Comprar lo que falta": "Órdenes de compra a proveedores.",
