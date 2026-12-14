@@ -42,6 +42,17 @@ def _url_semana(dia):
 
 
 # --- Paso 3: cronograma semanal -------------------------------------------------------
+def _contactos_por_persona():
+    """Botones «+ contacto» de «Notificar a»: uno por persona aunque tenga varios correos en el Directorio
+    (14/12/2026: Pedro Martínez salía dos veces, con p.martinez@ y sst@janotec.app); el botón agrega todos."""
+    personas = {}
+    for c in Contacto.objects.filter(activo=True).exclude(email="").exclude(tipo=Contacto.Tipo.VEHICULOS).order_by("nombre", "pk"):
+        p = personas.setdefault(c.nombre.strip().lower(), {"nombre": c.nombre, "correos": []})
+        if c.email.lower() not in [x.lower() for x in p["correos"]]:
+            p["correos"].append(c.email)
+    return [{"nombre": p["nombre"], "email": " ; ".join(p["correos"])} for p in personas.values()]
+
+
 @login_required
 @personal_requerido
 def semana(request):
@@ -62,7 +73,7 @@ def semana(request):
             for i, (f, lista) in enumerate(por_dia.items()) if i < 6 or lista]
     contexto = {"lunes": lunes, "domingo": domingo, "dias": dias, "editable": editable, "pestana": "cronograma",
                 "vista": "tablero" if request.GET.get("vista") == "tablero" else "tabla",  # la tabla por defecto: se ve toda la información
-                "contactos_dir": Contacto.objects.filter(activo=True).exclude(email="").exclude(tipo=Contacto.Tipo.VEHICULOS),
+                "contactos_dir": _contactos_por_persona(),
                 "todas": [a for d in dias for a in d["actividades"]],
                 "anterior": lunes - timedelta(days=7), "siguiente": lunes + timedelta(days=7),
                 "total": len(unicas),
@@ -85,7 +96,7 @@ def semana(request):
                               restricciones=t.resumen_no_disponible + (f" · {t.restricciones}" if t.restricciones else ""))
                    for t in programables}
         campos = ["fecha", "fecha_hasta", "hora_inicio", "hora_fin", "cliente", "sede", "actividad", "tipo", "linea", "insumos",
-                  "notificar_a", "trabajo_alturas", "sst", "sst_persona", "sst_trabajo", "sst_duracion", "vehiculo"]
+                  "notificar_a", "trabajo_alturas", "horario_confirmado", "sst", "sst_persona", "sst_trabajo", "sst_duracion", "vehiculo"]
         actividades_json = {}
         for a in unicas:
             datos = {c: getattr(a, c) for c in campos}
@@ -887,3 +898,26 @@ def horas_extras_foto(request, pk, cual):
         return FileResponse(archivo.open("rb"), as_attachment=False)
     except FileNotFoundError:
         raise Http404("La foto ya no está disponible.")
+
+
+@login_required
+@supervisor_requerido
+def respuesta_cliente(request, pk):
+    """Registrar la respuesta que el cliente dio por fuera del botón (14/12/2026): p. ej. Fernando Currea aprobó
+    respondiendo el correo. Queda como si hubiera oprimido el botón (estado del ticket, aviso a coordinación y, si
+    aún no había salido, la solicitud SST), con constancia de quién la registró y cómo respondió el cliente."""
+    actividad = get_object_or_404(Actividad, pk=pk)
+    if request.method == "POST":
+        aceptada = request.POST.get("respuesta") == "aceptada"
+        medio = request.POST.get("medio", "correo")[:40]
+        nombre = request.POST.get("nombre", "").strip()[:120]
+        motivo = request.POST.get("motivo", "").strip()[:300]
+        servicios.responder_autorizacion(actividad, aceptada, motivo=motivo, correo=request.POST.get("correo", ""),
+                                         nombre=f"{nombre or 'el cliente'} (por {medio}; registró "
+                                                f"{request.user.get_full_name() or request.user.username})")
+        if aceptada and actividad.sst and not Actividad.objects.get(pk=pk).sst_enviada:
+            servicios.avisar_sst(actividad)
+        messages.success(request, f"Quedó registrado: el cliente {'aceptó' if aceptada else 'rechazó'} la visita del "
+                                  f"{actividad.fecha:%d/%m} ({actividad.cliente}).")
+        return _volver(actividad)
+    return render(request, "cronograma/respuesta_cliente.html", {"a": actividad, "lunes": Actividad.lunes_de(actividad.fecha)})

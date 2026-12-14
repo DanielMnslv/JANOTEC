@@ -232,6 +232,8 @@ class DocumentoProceso(models.Model):
     subido = models.DateTimeField(auto_now_add=True)
     subido_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
                                    related_name="+")
+    # Los que la plataforma baja sola de los datos abiertos del SECOP (automatico.py) guardan su ID para no repetirlos
+    id_documento_secop = models.CharField("ID del documento en el SECOP", max_length=40, blank=True)
 
     class Meta:
         ordering = ["subido"]
@@ -360,3 +362,23 @@ class RequisitoEvaluado(models.Model):
     @property
     def clase(self):
         return {"si": "success", "parcial": "warning", "no": "danger"}.get(self.cumple, "secondary")
+
+
+class EjecucionAutomatica(models.Model):
+    """Una corrida de la búsqueda y revisión automática (python manage.py secop_automatico)."""
+    inicio = models.DateTimeField(auto_now_add=True)
+    fin = models.DateTimeField(null=True, blank=True)
+    nuevos = models.PositiveIntegerField(default=0)
+    actualizados = models.PositiveIntegerField(default=0)
+    documentos = models.PositiveIntegerField("documentos bajados", default=0)
+    revisados = models.PositiveIntegerField(default=0)
+    pendientes = models.PositiveIntegerField("quedaron sin revisar", default=0)
+    avisos = models.JSONField(default=list, blank=True)
+
+    class Meta:
+        ordering = ["-inicio"]
+        verbose_name = "búsqueda automática"
+        verbose_name_plural = "búsquedas automáticas"
+
+    def __str__(self):
+        return f"{self.inicio:%Y-%m-%d %H:%M} · {self.nuevos} nuevos · {self.revisados} revisados"

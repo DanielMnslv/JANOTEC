@@ -163,6 +163,7 @@
             {% if contactos_dir %}<div class="d-flex flex-wrap gap-1 mt-1">{% for c in contactos_dir %}<button type="button" class="btn btn-sm btn-light border py-0 agregar-destino" data-email="{{ c.email }}" title="{{ c.email }}">+ {{ c.nombre }}</button>{% endfor %}</div>{% endif %}</div>
           <div class="col-12 d-flex flex-wrap gap-3">
             <div class="form-check">{{ form.trabajo_alturas }} <label class="form-check-label" for="{{ form.trabajo_alturas.id_for_label }}">Trabajo en alturas</label></div>
+            <div class="form-check" title="Si el cliente ya aceptó este día y hora aunque su disponibilidad diga que no puede, la actividad no queda en rojo.">{{ form.horario_confirmado }} <label class="form-check-label" for="{{ form.horario_confirmado.id_for_label }}">Horario confirmado con el cliente</label></div>
             <div class="form-check">{{ form.sst }} <label class="form-check-label" for="{{ form.sst.id_for_label }}">Acompañamiento SST (HSE)</label></div>
             <div class="form-check">{{ form.vehiculo }} <label class="form-check-label" for="{{ form.vehiculo.id_for_label }}">Requiere vehículo</label></div>
             <div class="form-check">{{ form.via_sst }} <label class="form-check-label" for="{{ form.via_sst.id_for_label }}">Viáticos SST / SGI</label></div>
@@ -249,7 +250,7 @@
   const textos = ['fecha', 'fecha_hasta', 'hora_inicio', 'hora_fin', 'cliente', 'sede', 'actividad', 'tipo', 'linea', 'insumos', 'notificar_a',
                   'sst_persona', 'sst_trabajo', 'sst_duracion', 'via_detalle', 'vehiculo_placa', 'vehiculo_conductor',
                   'vehiculo_hora_salida', 'vehiculo_hasta'];
-  const casillas = ['trabajo_alturas', 'sst', 'vehiculo', 'via_sst', 'via_tecnicos', 'via_alimentacion', 'via_transporte',
+  const casillas = ['trabajo_alturas', 'horario_confirmado', 'sst', 'vehiculo', 'via_sst', 'via_tecnicos', 'via_alimentacion', 'via_transporte',
                     'via_gasolina', 'via_otros'];
 
   // --- Borrador de la ventana (09/12/2026): lo diligenciado se guarda en este navegador mientras se escribe y se
@@ -350,6 +351,16 @@
     llenar(v, 'Programar ' + v.radicado);
   }
   function sst() { document.getElementById('bloque-sst').hidden = !campo('sst').checked; }
+  // 14/12/2026: SST todo el día (o más) lleva viáticos: se marcan solos «Viáticos SST / SGI» y alimentación
+  function viaticosSst() {
+    if (campo('sst').checked && campo('sst_duracion').value !== 'medio día' && !campo('via_sst').checked) {
+      campo('via_sst').checked = true;
+      if (!['alimentacion', 'transporte', 'gasolina', 'otros'].some(function (c) { return campo('via_' + c).checked; })) campo('via_alimentacion').checked = true;
+      viaticos();
+    }
+  }
+  campo('sst').addEventListener('change', viaticosSst);
+  campo('sst_duracion').addEventListener('change', viaticosSst);
   function vehiculo() {
     const si = campo('vehiculo').checked;
     document.getElementById('bloque-vehiculo').hidden = !si;
@@ -398,7 +409,9 @@
     b.addEventListener('click', function () {
       const caja = campo('notificar_a');
       const lista = caja.value.split(/[;,]/).map(function (x) { return x.trim(); }).filter(Boolean);
-      if (!lista.includes(b.dataset.email)) lista.push(b.dataset.email);
+      b.dataset.email.split(/[;,]/).map(function (x) { return x.trim(); }).filter(Boolean).forEach(function (c) {
+        if (!lista.some(function (x) { return x.toLowerCase() === c.toLowerCase(); })) lista.push(c);
+      });
       caja.value = lista.join(' ; ');
     });
   });

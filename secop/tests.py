@@ -14,8 +14,9 @@ from django.utils import timezone
 
 from accounts.models import Usuario
 
-from . import datos_abiertos, prefiltro, revision
-from .models import Brecha, CodigoUNSPSC, DocumentoProceso, Evaluacion, PerfilEmpresa, Proceso
+from . import automatico, datos_abiertos, prefiltro, revision
+from .models import (Brecha, CodigoUNSPSC, DocumentoProceso, EjecucionAutomatica, Evaluacion, PerfilEmpresa,
+                     Proceso)
 
 CLAVE = "Clave-segura-1"
 
@@ -404,6 +405,151 @@ class ComandoTests(BaseSecop):
         salida = io.StringIO()
         call_command("traer_secop", "--dias", "3", stdout=salida)
         self.assertIn("1 procesos nuevos", salida.getvalue())
+
+
+def archivo_publicado(id_documento, nombre, extension="pdf", tamano="50000"):
+    """Un registro como los del conjunto dmgg-8hin (documentos publicados de un proceso)."""
+    return {"id_documento": id_documento, "proceso": "CO1.BDOS.200", "nombre_archivo": nombre,
+            "extensi_n": extension, "tamanno_archivo": tamano, "fecha_carga": "2026-12-10T19:00:00.000",
+            "url_descarga_documento": {"url": "https://community.secop.gov.co/Public/Archive/RetrieveFile/Index?"
+                                              f"DocumentId={id_documento}&InCommunity=False"}}
+
+
+def internet_simulado(procesos, archivos, pdf=None):
+    """urlopen falso: datos.gov.co responde con ``procesos`` y ``archivos``; el SECOP entrega ``pdf``."""
+    def abrir(peticion, timeout=None):
+        url = peticion.full_url
+        if "p6dx-8zbt" in url:
+            return respuesta_json(procesos)
+        if "dmgg-8hin" in url:
+            return respuesta_json(archivos)
+        if "RetrieveFile" in url:
+            return Respuesta(pdf if pdf is not None else pdf_con_texto())
+        raise AssertionError(f"URL no esperada: {url}")
+    return abrir
+
+
+@override_settings(MEDIA_ROOT="/tmp/janotec-pruebas-secop")
+@mock.patch.dict(os.environ, {"SECOP_API_KEY": "clave-de-prueba", "SECOP_MODELO": "", "SECOP_REVISIONES_POR_DIA": "40",
+                              "SECOP_REVISIONES_POR_CORRIDA": "15", "SECOP_AFINIDAD_MINIMA": "30"})
+@mock.patch("secop.datos_abiertos.urllib.request.urlopen")
+class AutomaticoTests(BaseSecop):
+    """La búsqueda y revisión automática (secop_automatico)."""
+
+    def setUp(self):
+        super().setUp()
+        self.perfil.rup_vigente_hasta = timezone.localdate() + timedelta(days=200)
+        self.perfil.save()
+        self.archivos = [archivo_publicado("1", "Estudios previos CCTV.pdf"),
+                         archivo_publicado("2", "Cedula representante.pdf"),
+                         archivo_publicado("3", "Anexos pliego.rar", extension="rar"),
+                         archivo_publicado("4", "CONTRATO 34 firmado.pdf")]
+
+    def test_solo_baja_lo_que_sirve_para_revisar(self, urlopen):
+        self.assertTrue(automatico.sirve({"nombre": "PLIEGO_DE_CONDICIONES_DEFINITIVO.pdf", "extension": "pdf"}))
+        self.assertTrue(automatico.sirve({"nombre": "Anexo técnico.pdf", "extension": ""}))
+        self.assertFalse(automatico.sirve({"nombre": "Cédula de ciudadanía.pdf", "extension": "pdf"}))
+        self.assertFalse(automatico.sirve({"nombre": "Estudio previo.docx", "extension": "docx"}))
+        self.assertFalse(automatico.sirve({"nombre": "Acta de inicio estudio previo.pdf", "extension": "pdf"}))
+        self.assertFalse(automatico.sirve({"nombre": "Pliego.pdf", "extension": "pdf", "tamano": 10 ** 9}))
+
+    def test_corrida_completa(self, urlopen):
+        urlopen.side_effect = internet_simulado([registro()], self.archivos)
+        cliente = cliente_simulado(mensaje_claude())
+        with mock.patch("anthropic.Anthropic", return_value=cliente):
+            ejecucion = automatico.correr(dias=3)
+        self.assertEqual((ejecucion.nuevos, ejecucion.documentos, ejecucion.revisados, ejecucion.pendientes),
+                         (1, 1, 1, 0))
+        self.assertIsNotNone(ejecucion.fin)
+        proceso = Proceso.objects.get()
+        self.assertEqual(list(proceso.documentos.values_list("nombre", "id_documento_secop")),
+                         [("Estudios previos CCTV.pdf", "1")])  # ni la cédula, ni el .rar, ni el contrato
+        evaluacion = proceso.ultima_evaluacion
+        self.assertEqual((evaluacion.base, evaluacion.creada_por), ("pliego", None))
+        self.assertIn("Requisito: experiencia en CCTV", json.dumps(
+            cliente.beta.messages.stream.call_args.kwargs["messages"], ensure_ascii=False))
+        # La siguiente corrida no repite la descarga ni la revisión
+        with mock.patch("anthropic.Anthropic", return_value=cliente):
+            otra = automatico.correr(dias=3)
+        self.assertEqual((otra.nuevos, otra.documentos, otra.revisados), (0, 0, 0))
+        self.assertEqual(proceso.documentos.count(), 1)
+        self.assertEqual(Evaluacion.objects.count(), 1)
+
+    def test_revisa_de_nuevo_cuando_suben_el_pliego(self, urlopen):
+        urlopen.side_effect = internet_simulado([registro()], [])
+        with mock.patch("anthropic.Anthropic", return_value=cliente_simulado(mensaje_claude())):
+            automatico.correr()
+            proceso = Proceso.objects.get()
+            self.assertEqual(proceso.ultima_evaluacion.base, "datos")
+            DocumentoProceso.objects.create(proceso=proceso, nombre="Pliego subido a mano", texto="Numeral 1. " * 300,
+                                            paginas=2, archivo=SimpleUploadedFile("p.pdf", b"%PDF-1.4"))
+            ejecucion = automatico.correr()
+        self.assertEqual(ejecucion.revisados, 1)
+        self.assertEqual(proceso.ultima_evaluacion.base, "pliego")
+
+    def test_captcha_o_error_no_se_guarda_como_documento(self, urlopen):
+        urlopen.side_effect = internet_simulado([registro()], self.archivos, pdf=b"<html>reCAPTCHA</html>")
+        with mock.patch("anthropic.Anthropic", return_value=cliente_simulado(mensaje_claude())):
+            ejecucion = automatico.correr()
+        self.assertEqual((ejecucion.documentos, ejecucion.revisados), (0, 1))
+        self.assertEqual(DocumentoProceso.objects.count(), 0)
+
+    def test_sin_clave_solo_trae(self, urlopen):
+        urlopen.side_effect = internet_simulado([registro()], [])
+        with mock.patch.dict(os.environ, {"SECOP_API_KEY": ""}):
+            ejecucion = automatico.correr()
+        self.assertEqual((ejecucion.nuevos, ejecucion.revisados), (1, 0))
+        self.assertIn("SECOP_API_KEY", ejecucion.avisos[0])
+
+    def test_perfil_incompleto_no_gasta_saldo(self, urlopen):
+        self.perfil.rup_vigente_hasta = None
+        self.perfil.save()
+        urlopen.side_effect = internet_simulado([registro()], [])
+        with mock.patch("anthropic.Anthropic") as anthropic:
+            ejecucion = automatico.correr()
+        anthropic.assert_not_called()
+        self.assertEqual(ejecucion.revisados, 0)
+        self.assertIn("perfil", ejecucion.avisos[0])
+
+    def test_tope_por_corrida_y_poco_afines(self, urlopen):
+        urlopen.side_effect = internet_simulado(
+            [registro("CO1.REQ.1"), registro("CO1.REQ.2"),
+             registro("CO1.REQ.3", codigo="V1.80111600", nombre_del_procedimiento="Aseo",
+                      descripci_n_del_procedimiento="Servicio de aseo", departamento_entidad="Bolívar")], [])
+        with mock.patch.dict(os.environ, {"SECOP_REVISIONES_POR_CORRIDA": "1"}):
+            with mock.patch("anthropic.Anthropic", return_value=cliente_simulado(mensaje_claude())):
+                ejecucion = automatico.correr()
+        self.assertEqual((ejecucion.nuevos, ejecucion.revisados, ejecucion.pendientes), (3, 1, 1))
+        self.assertFalse(Proceso.objects.get(id_proceso="CO1.REQ.3").evaluaciones.exists())  # poco afín: no se revisa
+
+    def test_dos_fallas_seguidas_paran_las_revisiones(self, urlopen):
+        urlopen.side_effect = internet_simulado([registro("CO1.REQ.1"), registro("CO1.REQ.2"), registro("CO1.REQ.3")],
+                                                [])
+        with mock.patch("anthropic.Anthropic",
+                        return_value=cliente_simulado(mensaje_claude(stop_reason="refusal"))) as anthropic:
+            ejecucion = automatico.correr()
+        self.assertEqual(anthropic.return_value.beta.messages.stream.call_count, 2)
+        self.assertEqual(ejecucion.revisados, 0)
+        self.assertIn("dos fallas seguidas", " ".join(ejecucion.avisos))
+
+    def test_comando_y_lista_por_resultado(self, urlopen):
+        from django.core.management import call_command
+
+        urlopen.side_effect = internet_simulado([registro()], [])
+        salida = io.StringIO()
+        with mock.patch("anthropic.Anthropic", return_value=cliente_simulado(mensaje_claude())):
+            call_command("secop_automatico", stdout=salida)
+        self.assertIn("1 revisados", salida.getvalue())
+        self.assertEqual(EjecucionAutomatica.objects.count(), 1)
+        self.client.force_login(self.comercial)
+        r = self.client.get(reverse("secop:procesos"), {"ver": "no_cumple"})
+        self.assertContains(r, "Última búsqueda automática")
+        self.assertEqual(len(r.context["procesos"]), 1)
+        self.assertEqual(len(self.client.get(reverse("secop:procesos"), {"ver": "cumple"}).context["procesos"]), 0)
+        self.assertEqual(len(self.client.get(reverse("secop:procesos"), {"ver": "sin_revisar"}).context["procesos"]), 0)
+        r = self.client.get(reverse("secop:proceso", args=[Proceso.objects.get().pk]))
+        self.assertContains(r, "revisión automática")
+        self.assertContains(r, "captcha")
 
 
 @mock.patch.dict(os.environ, {"OTRA_API_KEY": "clave-de-prueba"})

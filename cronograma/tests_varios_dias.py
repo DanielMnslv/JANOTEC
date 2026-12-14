@@ -132,3 +132,99 @@ class QuienApruebaElIngresoTests(BaseCronograma):
         self.assertIn("otro@cliente.co", correo.cc)
         a.refresh_from_db()
         self.assertTrue(a.notificar_a.startswith("fcurrea@grupodellano.com"))
+
+
+class ContactoUnaVezTests(BaseCronograma):
+    def test_persona_con_dos_correos_sale_una_vez(self):
+        from django.urls import reverse
+
+        from .models import Contacto
+
+        Contacto.objects.create(nombre="Pedro Martínez · SST", email="p.martinez@seguridadjano.com", tipo=Contacto.Tipo.SST)
+        Contacto.objects.create(nombre="Pedro Martínez · SST", email="sst@janotec.app", tipo=Contacto.Tipo.SST)
+        self.client.force_login(self.coord)
+        r = self.client.get(reverse("cronograma:semana"), follow=True)
+        self.assertContains(r, "+ Pedro Martínez · SST", count=1)
+        self.assertContains(r, 'data-email="p.martinez@seguridadjano.com ; sst@janotec.app"')
+
+
+class ViaticosSstTodoElDiaTests(BaseCronograma):
+    """14/12/2026: si SST acompaña todo el día (o dos días), la actividad lleva viáticos SST; y la solicitud de una
+    visita de varios días le dice a financiera cuántos días son."""
+
+    def test_sst_dia_completo_exige_viaticos_sst(self):
+        r = self.programar(proximo(1), sst="on", sst_persona="Pedro", sst_trabajo="alturas", sst_duracion="día completo")
+        self.assertContains(r, "Viáticos SST / SGI")
+        self.assertFalse(Actividad.objects.exists())
+        self.programar(proximo(1), sst="on", sst_persona="Pedro", sst_trabajo="alturas", sst_duracion="día completo",
+                       via_sst="on", via_alimentacion="on")
+        self.assertTrue(Actividad.objects.get().solicitud_viaticos.para_sst)
+
+    def test_medio_dia_no_exige(self):
+        self.programar(proximo(1), sst="on", sst_persona="Pedro", sst_trabajo="alturas", sst_duracion="medio día")
+        self.assertTrue(Actividad.objects.exists())
+
+    def test_financiera_ve_los_dias_de_la_visita(self):
+        from django.core import mail
+
+        lunes = proximo(0)
+        mail.outbox.clear()
+        self.programar(lunes, fecha_hasta=(lunes + timedelta(days=1)).isoformat(), via_tecnicos="on", via_alimentacion="on")
+        s = Actividad.objects.get().solicitud_viaticos
+        self.assertIn("(2 días)", s.dias_texto)
+        self.assertTrue(any("(2 días)" in m.body for m in mail.outbox if "viáticos" in m.subject.lower()))
+
+
+class SstAlProgramarTests(BaseCronograma):
+    """14/12/2026: la solicitud SST sale al programar (no espera a que el cliente acepte la autorización)."""
+
+    def test_sst_sale_al_programar_y_no_se_repite_al_aceptar(self):
+        from django.core import mail
+
+        from .models import Contacto
+
+        Contacto.objects.create(nombre="Pedro", email="p.martinez@seguridadjano.com", tipo=Contacto.Tipo.SST)
+        mail.outbox.clear()
+        with self.captureOnCommitCallbacks(execute=True):
+            self.programar(proximo(1), sst="on", sst_persona="Pedro", sst_trabajo="alturas")
+        hse = [m for m in mail.outbox if "acompañamiento HSE" in m.subject]
+        self.assertEqual(len(hse), 1)
+        a = Actividad.objects.get()
+        self.assertIsNotNone(a.sst_enviada)
+        mail.outbox.clear()
+        servicios.responder_autorizacion(a, True, correo="cliente@x.co")
+        self.assertFalse([m for m in mail.outbox if "acompañamiento HSE" in m.subject])
+
+
+class RespuestaPorCorreoTests(BaseCronograma):
+    """14/12/2026: el cliente aprobó respondiendo el correo: coordinación lo registra y queda como aceptada."""
+
+    def test_registrar_aceptacion_por_correo(self):
+        from django.urls import reverse
+
+        self.programar(proximo(1))
+        a = Actividad.objects.get()
+        Actividad.objects.filter(pk=a.pk).update(autorizacion="enviada")
+        self.client.force_login(self.coord)
+        r = self.client.post(reverse("cronograma:respuesta_cliente", args=[a.pk]),
+                             {"respuesta": "aceptada", "nombre": "Fernando Currea", "correo": "", "medio": "correo"})
+        self.assertEqual(r.status_code, 302)
+        a.refresh_from_db()
+        self.assertEqual(a.autorizacion, "aceptada")
+        self.assertIn("Fernando Currea (por correo", a.respondio_nombre)
+
+
+class HorarioConfirmadoTests(BaseCronograma):
+    """14/12/2026: el cliente acordó el día aunque su ficha diga que no puede: no va en rojo."""
+
+    def test_confirmado_no_queda_en_rojo(self):
+        jueves = proximo(3)
+        self.programar(jueves, inicio="14:00", fin="17:00")  # el cliente no puede los viernes en la tarde? usamos el choque real
+        a = Actividad.objects.get()
+        a.choque = "El cliente indicó que el jueves no puede atender en todo el día."
+        a.save()
+        self.assertTrue(a.en_rojo)
+        a.horario_confirmado = True
+        a.calcular_choque()
+        a.save()
+        self.assertFalse(a.en_rojo)

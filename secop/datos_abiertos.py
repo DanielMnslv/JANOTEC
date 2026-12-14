@@ -3,7 +3,9 @@
 - Conjunto «SECOP II - Procesos de Contratación» (p6dx-8zbt): objeto, entidad, valor, fechas, modalidad, código
   UNSPSC principal y enlace al proceso. No trae los requisitos (pliego): esos se suben en PDF en la ficha del proceso.
 - Conjunto «SECOP II - Archivos Descarga Desde 2025» (dmgg-8hin): los documentos publicados de un proceso, por su
-  ID de portafolio (CO1.BDOS…). Llega con rezago: para un proceso recién abierto suele venir vacío.
+  ID de portafolio (CO1.BDOS…). Llega con rezago y sobre todo con documentos de la ejecución (contrato, actas): para un
+  proceso abierto casi siempre viene vacío. La página pública del proceso en el SECOP II, que sí lista el pliego, pide
+  resolver un captcha de Google, así que la plataforma no la consulta (ver automatico.py).
 
 Sin clave: la API es pública. Con SECOP_APP_TOKEN en el .env (token gratuito de datos.gov.co) el límite de consultas
 es más alto; sin él funciona igual para el volumen de JANOTEC.
@@ -104,7 +106,7 @@ def buscar_por_id(id_proceso):
 
 
 def documentos_publicados(id_portafolio):
-    """[{nombre, fecha, url}] de los documentos que el SECOP publica para el portafolio (CO1.BDOS…)."""
+    """[{nombre, fecha, url, id, extension, tamano}] de los documentos que el SECOP publica para el portafolio (CO1.BDOS…)."""
     if not id_portafolio:
         return []
     registros = _consultar(ARCHIVOS, {"proceso": id_portafolio, "$limit": 100, "$order": "fecha_carga DESC"})
@@ -112,8 +114,14 @@ def documentos_publicados(id_portafolio):
     for r in registros:
         url = (r.get("url_descarga_documento") or {}).get("url", "")
         if url.startswith("https://community.secop.gov.co/"):  # solo enlaces del propio SECOP
+            try:
+                tamano = int(r.get("tamanno_archivo") or 0)
+            except (TypeError, ValueError):
+                tamano = 0
             documentos.append({"nombre": r.get("nombre_archivo") or r.get("descripci_n") or "Documento",
-                               "fecha": _fecha(r.get("fecha_carga")), "url": url})
+                               "fecha": _fecha(r.get("fecha_carga")), "url": url,
+                               "id": str(r.get("id_documento") or "")[:40],
+                               "extension": (r.get("extensi_n") or "").lower().strip("."), "tamano": tamano})
     return documentos
 
 

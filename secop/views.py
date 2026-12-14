@@ -1,15 +1,17 @@
 """Pantallas del módulo SECOP: procesos, ficha con revisión, perfil de la empresa y «Lo que nos falta»."""
+from collections import Counter
+
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.db.models import Count, Q
+from django.db.models import Count, OuterRef, Q, Subquery
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
 from . import datos_abiertos, pliego, prefiltro, revision
 from .forms import (AgregarProcesoForm, BrechaForm, CertificacionForm, CodigoForm, DocumentoForm, ExperienciaForm,
                     PerfilForm, PersonalForm, SeguimientoForm)
-from .models import (Brecha, Certificacion, CodigoUNSPSC, DocumentoProceso, ExperienciaContrato, PerfilEmpresa,
-                     PersonalClave, Proceso, RequisitoEvaluado)
+from .models import (Brecha, Certificacion, CodigoUNSPSC, DocumentoProceso, EjecucionAutomatica, Evaluacion,
+                     ExperienciaContrato, PerfilEmpresa, PersonalClave, Proceso, RequisitoEvaluado)
 from .permisos import secop_requerido
 
 ACTIVOS = [Proceso.Seguimiento.NUEVO, Proceso.Seguimiento.EN_REVISION, Proceso.Seguimiento.PREPARANDO]
@@ -18,11 +20,17 @@ ACTIVOS = [Proceso.Seguimiento.NUEVO, Proceso.Seguimiento.EN_REVISION, Proceso.S
 @login_required
 @secop_requerido
 def procesos(request):
-    """Los procesos traídos del SECOP II, ordenados por afinidad con el perfil."""
-    qs = Proceso.objects.prefetch_related("evaluaciones")
+    """Los procesos traídos del SECOP II, ordenados por afinidad con el perfil, con el resultado de su revisión."""
+    ultimo = Evaluacion.objects.filter(proceso=OuterRef("pk")).order_by("-creada").values("veredicto")[:1]
+    qs = Proceso.objects.prefetch_related("evaluaciones").annotate(veredicto=Subquery(ultimo))
+    activos = qs.filter(seguimiento__in=ACTIVOS).exclude(afinidad=0)
     vista = request.GET.get("ver", "activos")
     if vista == "activos":
-        qs = qs.filter(seguimiento__in=ACTIVOS).exclude(afinidad=0)
+        qs = activos
+    elif vista in Evaluacion.Veredicto.values:
+        qs = activos.filter(veredicto=vista)
+    elif vista == "sin_revisar":
+        qs = activos.filter(veredicto__isnull=True)
     elif vista in Proceso.Seguimiento.values:
         qs = qs.filter(seguimiento=vista)
     q = request.GET.get("q", "").strip()
@@ -30,8 +38,14 @@ def procesos(request):
         qs = qs.filter(Q(entidad__icontains=q) | Q(descripcion__icontains=q) | Q(nombre__icontains=q)
                        | Q(id_proceso__icontains=q) | Q(departamento__icontains=q))
     perfil = PerfilEmpresa.actual()
+    conteo = Counter(activos.values_list("veredicto", flat=True))
+    resumen = [{"ver": v, "nombre": nombre, "n": conteo.get(v, 0),
+                "clase": {"cumple": "success", "parcial": "warning", "no_cumple": "danger"}.get(v, "secondary")}
+               for v, nombre in Evaluacion.Veredicto.choices]
+    resumen.append({"ver": "sin_revisar", "nombre": "Sin revisar", "n": conteo.get(None, 0), "clase": "light"})
     return render(request, "secop/procesos.html", {
         "procesos": qs[:200], "vista": vista, "q": q, "seguimientos": Proceso.Seguimiento.choices,
+        "resumen": resumen, "ejecucion": EjecucionAutomatica.objects.first(),
         "agregar": AgregarProcesoForm(), "perfil_listo": perfil.codigos.exists() or bool(perfil.palabras_clave),
         "ia": revision.ia_disponible(),
     })

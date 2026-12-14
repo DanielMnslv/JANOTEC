@@ -30,7 +30,7 @@ class ActividadForm(BootstrapMixin, forms.ModelForm):
     class Meta:
         model = Actividad
         fields = ["ticket", "fecha", "fecha_hasta", "hora_inicio", "hora_fin", "cliente", "sede", "actividad", "tipo", "linea",
-                  "encargados", "insumos", "notificar_a", "trabajo_alturas", "sst", "sst_persona",
+                  "encargados", "insumos", "notificar_a", "trabajo_alturas", "horario_confirmado", "sst", "sst_persona",
                   "sst_trabajo", "sst_duracion", "vehiculo", "vehiculo_placa", "vehiculo_conductor",
                   "vehiculo_hora_salida", "vehiculo_hasta"]
         widgets = {
@@ -118,6 +118,10 @@ class ActividadForm(BootstrapMixin, forms.ModelForm):
             datos["vehiculo_hora_salida"] = None
         if not datos.get("sst_duracion"):
             datos["sst_duracion"] = "medio día"
+        # 14/12/2026: si SST (Pedro) acompaña todo el día o más, también lleva viáticos
+        if datos.get("sst") and datos.get("sst_duracion") != "medio día" and not datos.get("via_sst"):
+            self.add_error("via_sst", "SST acompaña " + datos["sst_duracion"] + ": marque «Viáticos SST / SGI» "
+                                      "(con alimentación u otro concepto) para el personal SST.")
         if (datos.get("via_sst") or datos.get("via_tecnicos")) and not any(
                 datos.get(f"via_{c}") for c in ("alimentacion", "transporte", "gasolina", "otros")):
             self.add_error(None, "Viáticos: marque al menos un concepto (alimentación, transporte, gasolina u otros).")

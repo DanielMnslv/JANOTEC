@@ -12,7 +12,7 @@
   {% for v in pendientes %}
     <div class="list-group-item" id="vi-{{ v.pk }}">
       <div class="d-flex flex-wrap justify-content-between gap-2">
-        <div><span class="radicado">{{ v.numero }}</span> · <b>{{ v.fecha|date:"D d/m/Y" }}</b>{% if v.fecha < hoy %} <span class="badge text-bg-danger">Ya pasó</span>{% endif %} · {{ v.destino }}
+        <div><span class="radicado">{{ v.numero }}</span> · <b>{{ v.fecha|date:"D d/m/Y" }}</b>{% if v.actividad.varios_dias %} <span class="badge text-bg-primary" title="Visita {{ v.dias_texto }}">{{ v.actividad.total_dias }} días · hasta {{ v.actividad.ultimo_dia|date:"D d/m" }}</span>{% endif %}{% if v.fecha < hoy %} <span class="badge text-bg-danger">Ya pasó</span>{% endif %} · {{ v.destino }}
           {% if v.ticket %}· <a href="{{ v.ticket.get_absolute_url }}">{{ v.ticket.radicado }}</a>{% endif %}
           <div class="small"><b>{{ v.para_texto }}</b> · {{ v.conceptos_texto }}</div>
           {% if v.personas %}<div class="small text-muted-jn"><i class="bi bi-people"></i> {{ v.personas }}</div>{% endif %}

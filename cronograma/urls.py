@@ -25,6 +25,7 @@ urlpatterns = [
     path("actividad/<int:pk>/eliminar/", views.eliminar, name="eliminar"),
     path("actividad/<int:pk>/correo/", views.enviar_actividad, name="enviar_actividad"),
     path("actividad/<int:pk>/sst/", views.correo_sst, name="correo_sst"),
+    path("actividad/<int:pk>/respuesta-cliente/", views.respuesta_cliente, name="respuesta_cliente"),
     path("actividad/<int:pk>/autorizacion/", views.enviar_autorizacion, name="enviar_autorizacion"),
     path("autorizacion/<str:token>/", views.autorizacion, name="autorizacion"),
     path("documentos/", views.documentos, name="documentos"),
