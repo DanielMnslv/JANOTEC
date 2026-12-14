@@ -1657,6 +1657,22 @@ def _puede_entregar_informe(usuario, ticket):
     return usuario.es_supervisor or _puede_diligenciar_acta(usuario, ticket)
 
 
+def _adjuntar_informe_aprobado(ticket, seguimiento, aprobado, usuario):
+    with aprobado.archivo.open("rb") as archivo:
+        return Adjunto.objects.create(
+            ticket=ticket, seguimiento=seguimiento,
+            archivo=ContentFile(archivo.read(), name=os.path.basename(aprobado.archivo.name)),
+            nombre_original=f"{'Informe_de_entrega' if aprobado.es_entrega else 'Informe_tecnico'}_{ticket.radicado}.pdf",
+            tamano=aprobado.archivo.size, subido_por=usuario, es_informe=True,
+        )
+
+
+def _confirmar_entrega_informe_cliente(ticket, usuario):
+    return ticket.cambiar_estado(
+        E.VISITA_EJECUTADA, usuario,
+        "Le entregamos el informe técnico. Por favor confírmenos si quedó conforme o si necesita algo más.")
+
+
 @login_required
 @personal_requerido
 @require_POST
@@ -1677,7 +1693,7 @@ def entregar_informe(request, radicado):
     urgente = request.POST.get("urgente") == "1"
     motivo_urgencia = " ".join(request.POST.get("motivo_urgencia", "").split())[:500]
     if not (borrador and borrador.aprobado) and not request.user.es_direccion:
-        if not (urgente and request.user.es_supervisor):
+        if not (urgente and request.user.revisa_informes):
             messages.error(request, "El informe debe estar aprobado por dirección antes de entregarlo. Si es urgente, "
                                     "coordinación puede entregarlo marcando «Entrega urgente» con el motivo.")
             return redirect(ticket)
@@ -1695,6 +1711,10 @@ def entregar_informe(request, radicado):
         messages.error(request, f"El informe debe ser PDF, Word o imagen de máximo {settings.ADJUNTO_MAX_MB} MB.")
         return redirect(ticket)
     with transaction.atomic():
+        ticket = Ticket.objects.select_for_update().get(pk=ticket.pk)
+        if ticket.estado != E.INFORME or not _puede_entregar_informe(request.user, ticket):
+            messages.error(request, "El estado o la asignación del ticket cambió antes de entregar el informe.")
+            return redirect(ticket)
         seg = Seguimiento.objects.create(ticket=ticket, autor=request.user, tipo=Seguimiento.Tipo.COMENTARIO,
                                          mensaje="Informe técnico" + (f": {nota}" if nota else " entregado."))
         if urgente:
@@ -1705,10 +1725,7 @@ def entregar_informe(request, radicado):
             Adjunto.objects.create(ticket=ticket, seguimiento=seg, archivo=a, nombre_original=a.name[:255], tamano=a.size,
                                    subido_por=request.user, es_informe=True)
         if aprobado:  # el informe que coordinación pasó a limpio
-            with aprobado.archivo.open("rb") as f:
-                Adjunto.objects.create(ticket=ticket, seguimiento=seg, archivo=ContentFile(f.read(), name=os.path.basename(aprobado.archivo.name)),
-                                       nombre_original=f"{'Informe_de_entrega' if aprobado.es_entrega else 'Informe_tecnico'}_{ticket.radicado}.pdf", tamano=aprobado.archivo.size,
-                                       subido_por=request.user, es_informe=True)
+            _adjuntar_informe_aprobado(ticket, seg, aprobado, request.user)
         if destino == "comercial":
             from comercial import servicios as com
             if borrador and borrador.filas_requeridas():
@@ -1731,9 +1748,7 @@ def entregar_informe(request, radicado):
                                   servicios=servicios_txt, materiales=materiales_txt)
             messages.success(request, f"Informe entregado: {ticket.radicado} pasó al área Administrativa para la propuesta.")
         else:
-            seg_estado = ticket.cambiar_estado(
-                E.VISITA_EJECUTADA, request.user,
-                "Le entregamos el informe técnico. Por favor confírmenos si quedó conforme o si necesita algo más.")
+            seg_estado = _confirmar_entrega_informe_cliente(ticket, request.user)
             notificaciones.actualizacion_para_cliente(ticket, seg_estado)
             messages.success(request, "Informe entregado: el cliente lo ve al consultar su solicitud.")
     return redirect(ticket)
@@ -1957,8 +1972,18 @@ def informe_borrador(request, radicado):
             messages.error(request, "El informe está en revisión de dirección: solo dirección lo corrige, lo aprueba o lo devuelve.")
             return redirect("informe_borrador", radicado)
         if (accion == "aprobar" and not request.user.es_direccion
-                or accion == "enviar" and not request.user.es_supervisor):
+                or accion == "enviar" and not (request.user.revisa_informes or request.user.es_direccion)
+                or accion == "listo" and not (request.user.lleva_cronograma and not request.user.revisa_informes)
+                or accion == "devolver_autor" and not (request.user.revisa_informes and borrador.listo_para_revisar)):
             raise PermissionDenied
+        if accion == "devolver_autor":
+            motivo = request.POST.get("motivo_autor", "").strip()
+            if len(motivo) < 5:
+                messages.error(request, "Escriba qué hay que corregir para devolver el informe.")
+                return redirect("informe_borrador", radicado)
+            inf.devolver_al_autor(borrador, request.user, motivo[:1000])
+            messages.info(request, "Informe devuelto a quien lo redactó, con sus observaciones.")
+            return redirect(ticket)
         if accion == "devolver":
             if not (request.user.es_direccion and borrador.en_revision):
                 raise PermissionDenied
@@ -1992,6 +2017,14 @@ def informe_borrador(request, radicado):
                     ImagenEquipoInforme.objects.create(borrador=borrador, descripcion=descripcion[:300], archivo=archivo)
             for e in errores:
                 messages.warning(request, e)
+            if accion == "listo" and not errores:
+                if borrador.es_estudio and not (borrador.suministros.strip() or borrador.servicios.strip()):
+                    messages.error(request, "Antes de pasarlo a revisión escriba los equipos y materiales requeridos, los "
+                                            "servicios, o ambos: con ellos administrativa arma la propuesta.")
+                    return redirect("informe_borrador", radicado)
+                inf.pasar_a_revision(borrador, request.user)
+                messages.success(request, "Informe pasado a revisión del Coordinador TIC. Le avisamos por correo.")
+                return redirect(ticket)
             if accion in ("enviar", "aprobar") and not errores:
                 if borrador.es_estudio and not (borrador.suministros.strip() or borrador.servicios.strip()):
                     messages.error(request, "Antes de enviarlo o aprobarlo escriba los equipos y materiales requeridos, los "
@@ -2027,7 +2060,8 @@ def informe_borrador(request, radicado):
         "puede_corregir_entregado": puede_corregir_entregado and (not es_correccion or borrador.aprobado),
         "es_correccion": es_correccion,
         "puede_reabrir_informe": _informe_abierto(ticket) and _puede_reabrir_informe(request.user, borrador),
-        "puede_enviar": request.user.es_supervisor and not request.user.es_direccion,
+        "puede_enviar": request.user.revisa_informes and not request.user.es_direccion,
+        "puede_pasar_revision": request.user.lleva_cronograma and not request.user.revisa_informes,
         "bloqueado": borrador.en_revision and not request.user.es_direccion})
 
 

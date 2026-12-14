@@ -59,7 +59,7 @@
         </div>
       </details>
       {% if not borrador.aprobado and not user.es_direccion %}
-        {% if user.es_supervisor %}
+        {% if user.revisa_informes %}
           <div class="border border-warning rounded p-2 mb-3">
             <div class="form-check">
               <input class="form-check-input" type="checkbox" name="urgente" value="1" id="inf-urgente"
@@ -70,7 +70,7 @@
                       placeholder="Motivo de la urgencia (dirección lo recibe por correo y queda en el historial)"></textarea>
           </div>
         {% else %}
-          <div class="alert alert-warning small py-2">El informe se entrega cuando dirección lo aprueba. Si es urgente, coordinación puede entregarlo.</div>
+          <div class="alert alert-warning small py-2">El informe se entrega cuando dirección lo aprueba. Si es urgente, el Coordinador TIC puede entregarlo.</div>
         {% endif %}
       {% endif %}
       <div class="d-flex flex-wrap gap-2">

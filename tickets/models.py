@@ -1088,6 +1088,9 @@ class InformeBorrador(models.Model):
                                      related_name="+")
     aprobado_en = models.DateTimeField(null=True, blank=True)
     archivo = models.FileField("PDF pasado a limpio", upload_to=ruta_informe, blank=True)
+    # Quien lo redacta (el encargado de los informes) lo pasa a revisión del Coordinador TIC; sigue en borrador
+    listo_en = models.DateTimeField("pasado a revisión del coordinador", null=True, blank=True)
+    listo_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
 
     class Meta:
         ordering = ["-creado"]
@@ -1106,6 +1109,11 @@ class InformeBorrador(models.Model):
     def lineas(texto):
         """Las líneas no vacías de un texto, sin viñetas ni guiones al inicio."""
         return [x.strip(" •-\t") for x in (texto or "").splitlines() if x.strip(" •-\t")]
+
+    @property
+    def listo_para_revisar(self):
+        """Si quien lo redactó ya lo pasó al Coordinador TIC y espera su revisión (sigue en borrador)."""
+        return self.estado == self.Estado.BORRADOR and self.listo_en is not None
 
     @property
     def en_revision(self):

@@ -174,6 +174,11 @@ class Usuario(AbstractUser):
         "lleva las horas extras", default=False,
         help_text="Revisa las horas extras de todos: valida, corrige o borra un registro que quedó mal y descarga el Excel.",
     )
+    lleva_cronograma = models.BooleanField(
+        "encargado del cronograma y de los informes", default=False,
+        help_text="Arma el cronograma (programa, mueve, envía autorizaciones y correos) y redacta los informes técnicos. "
+                  "Cuando termina un informe lo pasa a revisión del Coordinador TIC, que es quien lo envía a dirección.",
+    )
     sigue_propuestas = models.BooleanField(
         "sigue las propuestas sin respuesta", default=False,
         help_text="Recibe la alerta (correo y aviso en la plataforma) cuando una propuesta enviada lleva una semana "
@@ -254,7 +259,23 @@ class Usuario(AbstractUser):
     @property
     def es_supervisor(self):
         """Dirige el área técnica: asigna técnicos, fija prioridad, programa visitas."""
-        return self.is_superuser or self.coordina_tecnica or self.rol == self.Rol.DIRECCION
+        return self.is_superuser or self.coordina_tecnica or self.rol == self.Rol.DIRECCION or self.lleva_cronograma
+
+    @property
+    def revisa_informes(self):
+        """El Coordinador TIC: revisa los informes que redacta el encargado, los envía a dirección o, si dirección está
+        ocupada, los entrega como urgentes (a la propuesta o al cliente). El encargado del cronograma no lo hace."""
+        return (self.is_superuser or self.coordina_tecnica) and not self.lleva_cronograma
+
+    @classmethod
+    def revisores_informes(cls):
+        """Quienes revisan los informes antes de dirección (el Coordinador TIC)."""
+        return cls.coordinadores().filter(lleva_cronograma=False)
+
+    @classmethod
+    def encargados_cronograma(cls):
+        """Coordinación técnica y el encargado del cronograma: reciben los avisos de la programación."""
+        return cls.objects.filter(cls.q_coordinadores() | models.Q(lleva_cronograma=True), is_active=True)
 
     @property
     def gestiona_horas_extras(self):
