@@ -1,12 +1,15 @@
 from datetime import time, timedelta
+from uuid import uuid4
 
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 
 from cronograma.models import Actividad
 
-from .tests import BaseTickets, E
+from .models import ActaSoporte
+from .tests import ActaBase, BaseTickets, E
 
 
 class VisitasMovilesTests(BaseTickets):
@@ -57,3 +60,37 @@ class VisitasMovilesTests(BaseTickets):
         self.assertEqual(respuesta["hoy"], hoy.isoformat())
         self.assertEqual([a["cliente"] for a in respuesta["cronograma"]], ["Principal"])
         self.assertEqual(respuesta["cronograma"][0]["insumos"], "Cable")
+
+
+class ActaMovilTests(ActaBase):
+    def test_registro_movil_con_evidencia_firmas_y_reintento(self):
+        self.client.force_login(self.agente)
+        agenda = self.client.get(reverse("movil_visitas")).json()
+        visita = next(v for v in agenda["visitas"] if v["radicado"] == self.ticket.radicado)
+        self.assertTrue(visita["version_acta"])
+        self.assertEqual(agenda["usuario_id"], self.agente.pk)
+
+        envio = str(uuid4())
+        url = reverse("acta_nueva", args=[self.ticket.radicado])
+
+        def enviar():
+            datos = self.datos_acta()
+            datos = {clave: valor for clave, valor in datos.items() if not clave.startswith("equipos-")}
+            datos.update({
+                "equipos-TOTAL_FORMS": "0",
+                "equipos-INITIAL_FORMS": "0",
+                "evidencias_resultado": SimpleUploadedFile("evidencia.jpg", b"\xff\xd8\xff" + b"0" * 20,
+                                                          content_type="image/jpeg"),
+            })
+            return self.client.post(url, datos, headers={
+                "X-Janotec-Usuario": str(agenda["usuario_id"]),
+                "X-Janotec-Visita": visita["version_acta"],
+                "X-Janotec-Envio": envio,
+            })
+
+        respuesta = enviar()
+        self.assertEqual(respuesta.status_code, 200, respuesta.content)
+        self.assertEqual(enviar().json(), respuesta.json())
+        acta = ActaSoporte.objects.get(envio_campo=envio)
+        self.assertEqual(acta.firmas.count(), 2)
+        self.assertEqual(acta.evidencias.count(), 1)

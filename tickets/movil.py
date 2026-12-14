@@ -6,9 +6,10 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET
 
-from .models import Ticket
+from .models import ActaSoporte, Ticket
 from .permisos import tickets_visibles
 from cronograma.models import Actividad
+from .views import _puede_diligenciar_acta, _version_visita
 
 
 @never_cache
@@ -28,6 +29,9 @@ def visitas(request):
     ).filter(Q(ticket__isnull=True) | Q(ticket_id__in=visibles.values("pk"))).select_related("ticket")
     return JsonResponse({
         "nombre": request.user.get_full_name() or request.user.username,
+        "usuario_id": request.user.pk,
+        "cargo": request.user.cargo,
+        "tipos_acta": ActaSoporte.ACTIVIDADES,
         "hoy": hoy.isoformat(),
         "cronograma": [{
             "fecha": actividad.fecha.isoformat(),
@@ -48,5 +52,8 @@ def visitas(request):
             "direccion": ticket.ubicacion,
             "estado": ticket.get_estado_display(),
             "descripcion": ticket.descripcion,
+            "ciudad": (ticket.sede.ciudad if ticket.sede else "") or ticket.empresa.ciudad,
+            "recibio": ticket.contacto_nombre,
+            "version_acta": _version_visita(ticket) if _puede_diligenciar_acta(request.user, ticket) else "",
         } for ticket in tickets],
     })
