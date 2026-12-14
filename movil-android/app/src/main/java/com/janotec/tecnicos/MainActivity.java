@@ -39,8 +39,14 @@ import java.util.function.Consumer;
 
 public final class MainActivity extends Activity {
     private static final int PICK_EVIDENCE = 21;
-    private static final int MAX_EVIDENCE_BYTES = 8 * 1024 * 1024;
+    private static final int TAKE_PHOTO = 22;
+    private static final int LOCATION_PERMISSION = 31;
+    private static final int MAX_ACTA_PHOTOS = 8;
     private Consumer<Uri> evidenceSelection;
+    private Consumer<Uri> photoCapture;
+    private Consumer<android.location.Location> pendingLocation;
+    private final ExecutorService work = Executors.newSingleThreadExecutor();
+    private LiveOvertime liveOvertime;
     private static final int BACKGROUND = Color.rgb(245, 247, 245);
     private static final int GREEN = Color.rgb(35, 76, 55);
     private static final int INK = Color.rgb(30, 42, 35);
@@ -72,6 +78,7 @@ public final class MainActivity extends Activity {
         pendingReports = new PendingReports(this, api::saveReport);
         pendingOvertime = new PendingOvertime(this, api::saveOvertime);
         pendingAllowances = new PendingAllowances(this, api::requestAllowance);
+        liveOvertime = new LiveOvertime(this, api::sendOvertimeMoment);
         connectivity = getSystemService(ConnectivityManager.class);
         login();
     }
@@ -117,6 +124,8 @@ public final class MainActivity extends Activity {
                     () -> foreground && id.equals(activeAccountId));
             JSONObject overtime = pendingOvertime.synchronize(account, id,
                     () -> foreground && id.equals(activeAccountId));
+            java.util.List<JSONObject> moments = liveOvertime.synchronize(account, id,
+                    () -> foreground && id.equals(activeAccountId));
             Map<String, JSONObject> allowances = pendingAllowances.synchronize(account, id,
                     () -> foreground && id.equals(activeAccountId));
             runOnUiThread(() -> {
@@ -144,6 +153,11 @@ public final class MainActivity extends Activity {
                 if (overtime != null) {
                     addOvertimeReceipt(overtime);
                     Toast.makeText(this, "Horas extras sincronizadas. Quedaron por validar.", Toast.LENGTH_LONG).show();
+                }
+                if (!moments.isEmpty()) {
+                    for (JSONObject receipt : moments) addOvertimeReceipt(receipt);
+                    Toast.makeText(this, moments.size() == 1 ? "Horas extras enviadas a JANOTEC."
+                            : moments.size() + " registros de horas extras enviados.", Toast.LENGTH_LONG).show();
                 }
                 if (refreshOpenOvertime != null) refreshOpenOvertime.accept(overtime);
                 if (!allowances.isEmpty()) {
@@ -384,30 +398,119 @@ public final class MainActivity extends Activity {
     }
 
     private void overtime() {
-        page("Horas extras", "Registros del mes en JANOTEC");
+        page("Horas extras", "Inicio y fin con foto y ubicación, estés donde estés");
         TextView loading = label("Consultando horas guardadas…", 16, false);
-        OfflineAgenda storage = pendingOvertime.storage(agenda.optString("cuenta_local"));
+        String account = agenda.optString("cuenta_local");
+        OfflineAgenda storage = pendingOvertime.storage(account);
         String accountId = agenda.optString("usuario_id");
-        network.execute(() -> {
+        work.execute(() -> {
+            java.util.List<JSONObject> moments = liveOvertime.pending(account, accountId);
+            JSONObject draft;
             try {
-                JSONObject draft = pendingOvertime.localDraft(storage, accountId);
-                runOnUiThread(() -> {
-                    if (isDestroyed() || !loading.isAttachedToWindow()) return;
-                    content.removeView(loading);
-                    showOvertimeEntries(draft);
-                });
+                draft = pendingOvertime.localDraft(storage, accountId);
             } catch (Exception error) {
-                runOnUiThread(() -> {
-                    if (isDestroyed() || !loading.isAttachedToWindow()) return;
-                    loading.setText("No se pudo consultar el reporte guardado.");
-                    showOvertimeEntries(null);
-                });
+                draft = null;
             }
+            JSONObject saved = draft;
+            runOnUiThread(() -> {
+                if (isDestroyed() || !loading.isAttachedToWindow()) return;
+                content.removeView(loading);
+                showOvertimeEntries(saved, moments);
+            });
         });
         refreshOpenOvertime = receipt -> overtime();
     }
 
-    private void showOvertimeEntries(JSONObject draft) {
+    /** Horas que empezaron y todavía no tienen fin: las de JANOTEC y los inicios que siguen en el celular. */
+    private java.util.List<JSONObject> openOvertime(java.util.List<JSONObject> moments) {
+        java.util.Set<String> closing = new java.util.HashSet<>();
+        for (JSONObject moment : moments) {
+            if (!"fin".equals(moment.optString("momento"))) continue;
+            closing.add(moment.optString("envio"));
+            if (!moment.optString("reporte").isEmpty()) closing.add("#" + moment.optString("reporte"));
+        }
+        java.util.List<JSONObject> open = new java.util.ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        JSONArray entries = agenda.optJSONArray("horas_extras");
+        if (entries != null) for (int i = 0; i < entries.length(); i++) {
+            JSONObject entry = entries.optJSONObject(i);
+            if (entry == null || !entry.optBoolean("abierto")) continue;
+            String envio = entry.optString("envio");
+            seen.add(envio);
+            if (closing.contains(envio) || closing.contains("#" + entry.optInt("id"))) continue;
+            try {
+                JSONObject target = new JSONObject().put("cliente", entry.optString("cliente"))
+                        .put("inicio", entry.optString("fecha") + " " + entry.optString("inicio"));
+                if (envio.isEmpty()) target.put("reporte", String.valueOf(entry.optInt("id")));
+                else target.put("envio", envio);
+                open.add(target);
+            } catch (org.json.JSONException ignored) {
+                // Registro incompleto: no se ofrece cerrarlo aquí.
+            }
+        }
+        for (JSONObject moment : moments) {
+            String envio = moment.optString("envio");
+            if (!"inicio".equals(moment.optString("momento")) || seen.contains(envio) || closing.contains(envio)) continue;
+            try {
+                open.add(new JSONObject().put("cliente", moment.optString("cliente")).put("envio", envio)
+                        .put("inicio", shortTime(moment.optString("capturado"))));
+            } catch (org.json.JSONException ignored) {
+                // No debería pasar.
+            }
+        }
+        return open;
+    }
+
+    private static String shortTime(String isoDateTime) {
+        return isoDateTime.length() >= 16 ? isoDateTime.substring(0, 10) + " " + isoDateTime.substring(11, 16) : isoDateTime;
+    }
+
+    private void showOvertimeEntries(JSONObject draft, java.util.List<JSONObject> moments) {
+        String account = agenda.optString("cuenta_local");
+        if (!moments.isEmpty()) {
+            label("Pendientes de enviar", 18, true);
+            label("Se guardaron con la hora en que los tomaste y se envían solos cuando haya señal.", 15, false);
+        }
+        for (JSONObject moment : moments) {
+            boolean start = "inicio".equals(moment.optString("momento"));
+            String client = moment.optString("cliente");
+            label((start ? "Inicio" : "Fin") + " · " + shortTime(moment.optString("capturado"))
+                    + (client.isEmpty() ? "" : " · " + client)
+                    + (moment.optString("lat").isEmpty() ? " · sin ubicación" : ""), 16, false);
+            if (!moment.has("error_envio")) continue;
+            label("JANOTEC no lo aceptó: " + moment.optString("error_envio"), 15, true);
+            String id = moment.optString("id");
+            action("Reintentar envío", () -> work.execute(() -> {
+                try {
+                    liveOvertime.retry(account, id);
+                } catch (Exception ignored) {
+                    // Si no se pudo, se sigue mostrando el aviso.
+                }
+                runOnUiThread(() -> {
+                    synchronizePending();
+                    overtime();
+                });
+            }));
+            action("Descartar este registro", () -> new android.app.AlertDialog.Builder(this)
+                    .setTitle("Descartar registro")
+                    .setMessage("Se borrará del celular. Podrás registrarlo después con «Registrar horas ya trabajadas».")
+                    .setNegativeButton("Cancelar", null)
+                    .setPositiveButton("Descartar", (dialog, button) -> work.execute(() -> {
+                        try {
+                            liveOvertime.remove(account, id);
+                        } catch (Exception ignored) {
+                            // Se vuelve a mostrar.
+                        }
+                        runOnUiThread(this::overtime);
+                    })).show());
+        }
+        java.util.List<JSONObject> open = openOvertime(moments);
+        if (!open.isEmpty()) label("En curso", 18, true);
+        for (JSONObject target : open) {
+            label(target.optString("cliente") + " · desde " + target.optString("inicio"), 16, false);
+            action("Registrar fin ahora (foto y ubicación)", () -> liveMoment(target));
+        }
+        if (open.isEmpty()) action("Iniciar horas extras ahora (foto y ubicación)", () -> liveMoment(null));
         if (draft != null) {
             String state = draft.has("error_envio") ? "Requiere revisión"
                     : draft.optBoolean("pendiente") ? "Pendiente de sincronizar" : "Borrador";
@@ -426,8 +529,202 @@ public final class MainActivity extends Activity {
                     : entry.optString("inicio") + " – " + end + " · " + entry.optString("duracion") + " h")
                     + " · " + entry.optString("estado"), 15, false);
         }
-        if (draft == null) action("Registrar horas ya trabajadas", this::overtimeDraft);
+        if (draft == null) {
+            label("¿Se te olvidó registrarlas en el momento?", 15, false);
+            action("Registrar horas ya trabajadas", this::overtimeDraft);
+        }
         action("Volver a Mi día", () -> schedule(true));
+    }
+
+    /** Inicio (target null) o fin de horas extras en el momento: foto obligatoria, hora y ubicación del celular. */
+    private void liveMoment(JSONObject target) {
+        boolean start = target == null;
+        page(start ? "Iniciar horas extras" : "Terminar horas extras", start
+                ? "Toma una foto del lugar donde estás. JANOTEC guarda la hora y tu ubicación."
+                : target.optString("cliente") + " · desde " + target.optString("inicio"));
+        String account = agenda.optString("cuenta_local");
+        String accountId = agenda.optString("usuario_id");
+        EditText client = start ? draftField("Cliente o sede", "") : null;
+        java.util.List<String> values = new java.util.ArrayList<>();
+        Spinner role = null;
+        JSONObject roles = agenda.optJSONObject("roles_horas_extras");
+        if (start && roles != null) {
+            roles.keys().forEachRemaining(values::add);
+            String[] labels = new String[values.size()];
+            for (int i = 0; i < labels.length; i++) labels[i] = roles.optString(values.get(i));
+            role = draftChoice("En esta salida fuiste", labels, values.toArray(new String[0]), "");
+        }
+        Spinner roleChoice = role;
+        label(start ? "Foto del inicio" : "Foto del fin", 17, true);
+        TextView photoStatus = label("Todavía no hay foto.", 15, false);
+        String[] photo = {""};
+        boolean[] busy = {false};
+        action("Tomar foto", () -> takePhoto(photoStatus, busy, data -> {
+            photo[0] = data;
+            photoStatus.setText("Foto lista. Si quieres, tómala de nuevo.");
+        }));
+        TextView status = label("", 15, false);
+        Button register = action(start ? "Registrar inicio ahora" : "Registrar fin ahora", () -> { });
+        register.setOnClickListener(view -> {
+            if (busy[0]) {
+                status.setText("Espera a que termine de prepararse la foto.");
+                return;
+            }
+            if (start && client.getText().toString().trim().isEmpty()) {
+                status.setText("Escribe el cliente o la sede.");
+                return;
+            }
+            if (photo[0].isEmpty()) {
+                status.setText("Toma la foto antes de registrar.");
+                return;
+            }
+            String captured = java.time.OffsetDateTime.now().withNano(0).toString();
+            JSONObject moment;
+            try {
+                moment = new JSONObject().put("id", java.util.UUID.randomUUID().toString()).put("usuario_id", accountId)
+                        .put("momento", start ? "inicio" : "fin").put("capturado", captured).put("foto", photo[0])
+                        .put("envio", start || target.optString("envio").isEmpty()
+                                ? java.util.UUID.randomUUID().toString() : target.optString("envio"));
+                if (start) {
+                    moment.put("cliente", client.getText().toString().trim());
+                    if (roleChoice != null) moment.put("rol", values.get(roleChoice.getSelectedItemPosition()));
+                } else if (!target.optString("reporte").isEmpty()) {
+                    moment.put("reporte", target.optString("reporte"));
+                }
+            } catch (org.json.JSONException error) {
+                status.setText("No se pudo preparar el registro.");
+                return;
+            }
+            register.setEnabled(false);
+            status.setText("Obteniendo tu ubicación… (hasta 25 segundos)");
+            boolean offlineCopy = viewingOffline;
+            withLocation(location -> {
+                try {
+                    if (location != null) {
+                        moment.put("lat", String.valueOf(location.getLatitude()))
+                                .put("lon", String.valueOf(location.getLongitude()))
+                                .put("precision", String.valueOf(Math.round(location.getAccuracy())));
+                    }
+                } catch (org.json.JSONException ignored) {
+                    // Sin ubicación: queda por validar.
+                }
+                status.setText("Guardando…");
+                network.execute(() -> {
+                    try {
+                        liveOvertime.add(account, moment);
+                    } catch (Exception error) {
+                        runOnUiThread(() -> {
+                            register.setEnabled(true);
+                            status.setText("No se pudo guardar en el celular. Vuelve a intentar.");
+                        });
+                        return;
+                    }
+                    java.util.List<JSONObject> receipts = offlineCopy ? java.util.Collections.emptyList()
+                            : liveOvertime.synchronize(account, accountId, () -> !isDestroyed());
+                    boolean sent = liveOvertime.pending(account, accountId).stream()
+                            .noneMatch(item -> moment.optString("id").equals(item.optString("id")));
+                    runOnUiThread(() -> {
+                        if (isDestroyed()) return;
+                        for (JSONObject receipt : receipts) addOvertimeReceipt(receipt);
+                        showLiveResult(start, moment, sent && !receipts.isEmpty() ? receipts.get(receipts.size() - 1) : null);
+                    });
+                });
+            });
+        });
+        action("Volver a horas extras", this::overtime);
+    }
+
+    private void showLiveResult(boolean start, JSONObject moment, JSONObject receipt) {
+        String what = start ? "Inicio" : "Fin";
+        if (receipt != null) {
+            page(what + " registrado", receipt.optString("fecha") + " · "
+                    + (receipt.optBoolean("abierto") ? "En curso" : receipt.optString("estado")));
+            label(receipt.optBoolean("abierto") ? "Inicio a las " + receipt.optString("inicio")
+                            + ". Al terminar, registra el fin con su foto."
+                            : receipt.optString("inicio") + " – " + receipt.optString("fin") + " · "
+                            + receipt.optString("duracion") + " h", 17, false);
+        } else {
+            page(what + " guardado en el celular", "Se enviará solo cuando haya señal.");
+            label("Quedó con la hora " + shortTime(moment.optString("capturado")) + ".", 17, false);
+        }
+        if (moment.optString("lat").isEmpty()) {
+            label("No se obtuvo la ubicación (revisa que el GPS esté encendido y que la app tenga permiso). "
+                    + "El registro quedará por validar.", 15, true);
+        }
+        action("Volver a horas extras", this::overtime);
+        action("Volver a Mi día", () -> schedule(true));
+    }
+
+    private void withLocation(Consumer<android.location.Location> done) {
+        String fine = android.Manifest.permission.ACCESS_FINE_LOCATION;
+        String coarse = android.Manifest.permission.ACCESS_COARSE_LOCATION;
+        if (checkSelfPermission(fine) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                || checkSelfPermission(coarse) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            FieldLocation.current(this, done);
+            return;
+        }
+        pendingLocation = done;
+        requestPermissions(new String[]{fine, coarse}, LOCATION_PERMISSION);
+    }
+
+    @Override public void onRequestPermissionsResult(int request, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(request, permissions, results);
+        if (request != LOCATION_PERMISSION) return;
+        Consumer<android.location.Location> done = pendingLocation;
+        pendingLocation = null;
+        if (done == null) return;
+        boolean granted = false;
+        for (int result : results) granted |= result == android.content.pm.PackageManager.PERMISSION_GRANTED;
+        if (granted) FieldLocation.current(this, done);
+        else done.accept(null);
+    }
+
+    private void takePhoto(TextView status, boolean[] busy, Consumer<String> done) {
+        if (busy[0]) return;
+        photoCapture = uri -> compressPhoto(uri, status, busy, done);
+        PhotoProvider.captureFile(this).delete();
+        Intent camera = new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE);
+        camera.putExtra(android.provider.MediaStore.EXTRA_OUTPUT, PhotoProvider.CAPTURE);
+        camera.setClipData(android.content.ClipData.newRawUri("", PhotoProvider.CAPTURE));
+        camera.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try {
+            startActivityForResult(camera, TAKE_PHOTO);
+        } catch (android.content.ActivityNotFoundException error) {
+            photoCapture = null;
+            status.setText("El teléfono no tiene una app de cámara disponible.");
+        }
+    }
+
+    private void pickPhoto(TextView status, boolean[] busy, Consumer<String> done) {
+        if (busy[0]) return;
+        evidenceSelection = uri -> compressPhoto(uri, status, busy, done);
+        Intent picker = new Intent(Intent.ACTION_GET_CONTENT);
+        picker.setType("image/*");
+        try {
+            startActivityForResult(picker, PICK_EVIDENCE);
+        } catch (android.content.ActivityNotFoundException error) {
+            evidenceSelection = null;
+            status.setText("El teléfono no tiene un selector de fotos disponible.");
+        }
+    }
+
+    private void compressPhoto(Uri uri, TextView status, boolean[] busy, Consumer<String> done) {
+        busy[0] = true;
+        status.setText("Preparando foto…");
+        work.execute(() -> {
+            try {
+                String image = Base64.encodeToString(Photos.compress(getContentResolver(), uri), Base64.NO_WRAP);
+                runOnUiThread(() -> {
+                    busy[0] = false;
+                    done.accept(image);
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> {
+                    busy[0] = false;
+                    status.setText(error instanceof IOException ? error.getMessage() : "No se pudo leer la foto.");
+                });
+            }
+        });
     }
 
     private void allowances() {
@@ -727,7 +1024,14 @@ public final class MainActivity extends Activity {
         int id = receipt.optInt("id");
         for (int i = 0; i < entries.length(); i++) {
             JSONObject entry = entries.optJSONObject(i);
-            if (entry != null && entry.optInt("id") == id) return;
+            if (entry != null && entry.optInt("id") == id) {
+                try {
+                    entries.put(i, receipt); // el fin actualiza el registro que estaba en curso
+                } catch (org.json.JSONException ignored) {
+                    // Se conserva el registro anterior.
+                }
+                return;
+            }
         }
         entries.put(receipt);
     }
@@ -1140,25 +1444,56 @@ public final class MainActivity extends Activity {
         advance.setText("Marcar la visita como ejecutada según el resultado");
         advance.setChecked(saved.optBoolean("marcar_resuelto"));
         content.addView(advance);
+        // Foto de versiones anteriores de la app (una sola, sin comprimir): se conserva hasta que la quiten.
         String[] photo = {saved.optString("foto"), saved.optString("foto_tipo")};
         boolean[] readingPhoto = {false};
-        TextView photoStatus = label(photo[0].isEmpty() ? "Sin foto adjunta" : "Foto adjunta al borrador", 15, false);
-        action("Adjuntar foto", () -> {
-            if (readingPhoto[0]) return;
-            evidenceSelection = uri -> attachEvidence(uri, photo, photoStatus, readingPhoto);
-            Intent picker = new Intent(Intent.ACTION_GET_CONTENT);
-            picker.setType("image/*");
-            try {
-                startActivityForResult(picker, PICK_EVIDENCE);
-            } catch (android.content.ActivityNotFoundException error) {
-                evidenceSelection = null;
-                photoStatus.setText("El teléfono no tiene un selector de fotos disponible.");
+        JSONArray photos = saved.optJSONArray("fotos") == null ? new JSONArray() : saved.optJSONArray("fotos");
+        label("Fotos de evidencia", 17, true);
+        label("Hasta " + MAX_ACTA_PHOTOS + " fotos. Se guardan en el celular y se envían con el acta.", 15, false);
+        LinearLayout photoList = new LinearLayout(this);
+        photoList.setOrientation(LinearLayout.VERTICAL);
+        content.addView(photoList);
+        TextView photoStatus = label("", 15, false);
+        Runnable[] renderPhotos = new Runnable[1];
+        renderPhotos[0] = () -> {
+            photoList.removeAllViews();
+            if (!photo[0].isEmpty()) photoRow(photoList, "Foto adjunta antes", () -> {
+                photo[0] = "";
+                renderPhotos[0].run();
+            });
+            for (int index = 0; index < photos.length(); index++) {
+                JSONObject shot = photos.optJSONObject(index);
+                int position = index;
+                photoRow(photoList, "Foto " + (index + 1) + " · " + ("proceso".equals(shot == null ? "" : shot.optString("etapa"))
+                        ? "durante el trabajo" : "resultado final"), () -> {
+                    photos.remove(position);
+                    renderPhotos[0].run();
+                });
             }
+            photoStatus.setText(photos.length() == 0 && photo[0].isEmpty() ? "Sin fotos adjuntas." : "");
+        };
+        renderPhotos[0].run();
+        String[] stages = {"resultado", "proceso"};
+        Spinner stage = draftChoice("La próxima foto es", new String[]{"Del resultado final", "Durante el trabajo"}, stages,
+                "resultado");
+        Consumer<String> addPhoto = data -> {
+            try {
+                photos.put(new JSONObject().put("datos", data).put("etapa", stages[stage.getSelectedItemPosition()]));
+            } catch (org.json.JSONException error) {
+                photoStatus.setText("No se pudo agregar la foto.");
+                return;
+            }
+            renderPhotos[0].run();
+            photoStatus.setText("Foto agregada. Guarda el borrador para conservarla.");
+        };
+        Runnable full = () -> photoStatus.setText("Ya tienes " + MAX_ACTA_PHOTOS + " fotos. Quita una para agregar otra.");
+        action("Tomar foto con la cámara", () -> {
+            if (photos.length() >= MAX_ACTA_PHOTOS) full.run();
+            else takePhoto(photoStatus, readingPhoto, addPhoto);
         });
-        action("Quitar foto", () -> {
-            if (readingPhoto[0]) return;
-            photo[0] = "";
-            photoStatus.setText("Sin foto adjunta");
+        action("Elegir foto de la galería", () -> {
+            if (photos.length() >= MAX_ACTA_PHOTOS) full.run();
+            else pickPhoto(photoStatus, readingPhoto, addPhoto);
         });
         SignaturePad technician = signatureField("Firma del técnico", saved.optString("firma_tecnico"));
         SignaturePad client = signatureField("Firma del cliente", saved.optString("firma_cliente"));
@@ -1202,6 +1537,7 @@ public final class MainActivity extends Activity {
                         .put("copia_correo", emailCopy.getText().toString())
                         .put("marcar_resuelto", advance.isChecked())
                         .put("foto", photo[0]).put("foto_tipo", photo[1])
+                        .put("fotos", new JSONArray(photos.toString()))
                         .put("relacion_equipos", equipment.snapshot())
                         .put("consumo_inventario", inventory.snapshot(submit))
                         .put("firma_tecnico", technician.encode()).put("firma_cliente", client.encode())
@@ -1301,41 +1637,31 @@ public final class MainActivity extends Activity {
         return pad;
     }
 
-    private void attachEvidence(Uri uri, String[] photo, TextView status, boolean[] reading) {
-        reading[0] = true;
-        status.setText("Leyendo foto…");
-        network.execute(() -> {
-            try (InputStream input = getContentResolver().openInputStream(uri)) {
-                String mediaType = getContentResolver().getType(uri);
-                if (!"image/jpeg".equals(mediaType) && !"image/png".equals(mediaType) && !"image/webp".equals(mediaType)) {
-                    throw new IOException("Adjunta una foto JPEG, PNG o WebP.");
-                }
-                if (input == null) throw new IOException("La foto no está disponible.");
-                ByteArrayOutputStream output = new ByteArrayOutputStream();
-                byte[] buffer = new byte[8192];
-                for (int count; (count = input.read(buffer)) != -1;) {
-                    if (output.size() + count > MAX_EVIDENCE_BYTES) throw new IOException("La foto supera los 8 MB.");
-                    output.write(buffer, 0, count);
-                }
-                if (output.size() == 0) throw new IOException("La foto está vacía.");
-                String image = Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP);
-                runOnUiThread(() -> {
-                    reading[0] = false;
-                    photo[0] = image;
-                    photo[1] = mediaType;
-                    status.setText("Foto adjunta. Guarda el borrador para conservarla.");
-                });
-            } catch (Exception error) {
-                runOnUiThread(() -> {
-                    reading[0] = false;
-                    status.setText(error instanceof IOException ? error.getMessage() : "No se pudo leer la foto.");
-                });
-            }
-        });
+    private void photoRow(LinearLayout list, String text, Runnable remove) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        TextView name = new TextView(this);
+        name.setText(text);
+        name.setTextSize(16);
+        name.setTextColor(INK);
+        row.addView(name, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+        Button quit = new Button(this);
+        quit.setAllCaps(false);
+        quit.setText("Quitar");
+        quit.setOnClickListener(view -> remove.run());
+        row.addView(quit);
+        list.addView(row);
     }
-
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == TAKE_PHOTO) {
+            Consumer<Uri> captured = photoCapture;
+            photoCapture = null;
+            java.io.File file = PhotoProvider.captureFile(this);
+            if (result == RESULT_OK && captured != null && file.length() > 0) captured.accept(Uri.fromFile(file));
+            return;
+        }
         if (request != PICK_EVIDENCE) return;
         Consumer<Uri> selected = evidenceSelection;
         evidenceSelection = null;
@@ -1419,6 +1745,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         network.shutdownNow();
+        work.shutdownNow();
         super.onDestroy();
     }
 }

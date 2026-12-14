@@ -43,7 +43,7 @@ final class TicketsApi {
         }
     }
 
-    private static final String BASE = "https://app.janotec.app";
+    private static final String BASE = BuildConfig.API_BASE;
     private static final String LOGIN = "/cuenta/ingresar/";
     private final CookieManager cookies = new CookieManager(null, CookiePolicy.ACCEPT_ORIGINAL_SERVER);
 
@@ -77,6 +77,29 @@ final class TicketsApi {
     synchronized JSONObject saveOvertime(JSONObject draft) throws Exception {
         return new JSONObject(request("/api/tecnicos/v1/horas-extras/", overtimePayload(draft).toString().getBytes(StandardCharsets.UTF_8),
                 "application/json", Collections.singletonMap("X-CSRFToken", csrfToken())));
+    }
+
+    /** Inicio o fin de horas extras tomado en el momento, con su foto y la ubicación del celular. */
+    synchronized JSONObject sendOvertimeMoment(JSONObject moment) throws Exception {
+        String boundary = "JANOTEC-" + java.util.UUID.randomUUID();
+        ByteArrayOutputStream body = new ByteArrayOutputStream();
+        for (String name : new String[]{"momento", "envio", "capturado", "rol", "cliente", "reporte", "lat", "lon", "precision"}) {
+            String value = moment.optString(name);
+            if (!value.isEmpty()) part(body, boundary, name, value);
+        }
+        String photo = moment.optString("foto");
+        if (!photo.isEmpty()) filePart(body, boundary, "foto", "horas.jpg", "image/jpeg", Base64.decode(photo, Base64.DEFAULT));
+        write(body, "--" + boundary + "--\r\n");
+        return new JSONObject(request("/api/tecnicos/v1/horas-extras/", body.toByteArray(),
+                "multipart/form-data; boundary=" + boundary, Collections.singletonMap("X-CSRFToken", csrfToken())));
+    }
+
+    private static void filePart(ByteArrayOutputStream body, String boundary, String name, String filename, String type,
+                                 byte[] bytes) throws IOException {
+        write(body, "--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + name + "\"; filename=\""
+                + filename + "\"\r\nContent-Type: " + type + "\r\n\r\n");
+        body.write(bytes);
+        write(body, "\r\n");
     }
 
     synchronized JSONObject requestAllowance(JSONObject draft) throws Exception {
@@ -153,10 +176,15 @@ final class TicketsApi {
             if ("image/png".equals(type)) extension = "png";
             else if ("image/webp".equals(type)) extension = "webp";
             else { type = "image/jpeg"; extension = "jpg"; }
-            write(body, "--" + boundary + "\r\nContent-Disposition: form-data; name=\"evidencias_resultado\";"
-                    + " filename=\"evidencia." + extension + "\"\r\nContent-Type: " + type + "\r\n\r\n");
-            body.write(bytes);
-            write(body, "\r\n");
+            filePart(body, boundary, "evidencias_resultado", "evidencia." + extension, type, bytes);
+        }
+        JSONArray photos = draft.optJSONArray("fotos");
+        if (photos != null) for (int index = 0; index < photos.length(); index++) {
+            JSONObject item = photos.optJSONObject(index);
+            if (item == null || item.optString("datos").isEmpty()) continue;
+            String stage = "proceso".equals(item.optString("etapa")) ? "proceso" : "resultado";
+            filePart(body, boundary, "evidencias_" + stage, stage + "-" + (index + 1) + ".jpg", "image/jpeg",
+                    Base64.decode(item.optString("datos"), Base64.DEFAULT));
         }
         write(body, "--" + boundary + "--\r\n");
         Map<String, String> headers = new java.util.HashMap<>();

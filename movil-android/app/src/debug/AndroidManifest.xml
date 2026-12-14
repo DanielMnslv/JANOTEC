@@ -1,0 +1,4 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Solo en la versión de prueba: permite hablar con un servidor local por http (127.0.0.1 con adb reverse). -->
+    <application android:networkSecurityConfig="@xml/red_pruebas" />
+</manifest>
