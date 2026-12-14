@@ -2,7 +2,7 @@ from datetime import timedelta
 import json
 
 from django.db import transaction
-from django.http import JsonResponse
+from django.http import FileResponse, JsonResponse
 from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
@@ -99,6 +99,7 @@ def _datos_informe(ticket, borrador, usuario):
         "ruta": reverse("movil_informe", args=[ticket.radicado]),
         "version": version,
         "estado": estado,
+        "pdf_aprobado": bool(borrador and borrador.aprobado and borrador.archivo),
         "editable": editable,
         "puede_enviar_revision": editable and usuario.es_supervisor and not usuario.es_direccion,
         "puede_decidir_revision": bool(usuario.es_direccion and borrador and borrador.en_revision),
@@ -106,6 +107,27 @@ def _datos_informe(ticket, borrador, usuario):
         "puede_pasar_administrativa": entrega_aprobada and bool(borrador.suministros.strip() or borrador.servicios.strip()),
         "campos": campos,
     }
+
+
+@never_cache
+@require_GET
+def informe_pdf(request, radicado):
+    if not request.user.is_authenticated:
+        return JsonResponse({"error": "Inicia sesión para consultar el PDF."}, status=401)
+    if not request.user.es_personal:
+        return JsonResponse({"error": "Esta cuenta no tiene acceso al área técnica."}, status=403)
+    ticket = get_object_or_404(tickets_visibles(request.user), radicado=radicado)
+    if not _puede_entregar_informe(request.user, ticket):
+        return JsonResponse({"error": "La cuenta no puede consultar este informe."}, status=403)
+    borrador = informes.vigente(ticket)
+    actual = _datos_informe(ticket, borrador, request.user)
+    if not actual["pdf_aprobado"] or request.GET.get("version") != actual["version"]:
+        return JsonResponse({"error": "El informe aprobado cambió o todavía no está disponible."}, status=409)
+    try:
+        archivo = borrador.archivo.open("rb")
+    except FileNotFoundError:
+        return JsonResponse({"error": "No se encontró el PDF aprobado."}, status=404)
+    return FileResponse(archivo, filename=f"Informe_{ticket.radicado}.pdf", content_type="application/pdf")
 
 
 @never_cache

@@ -149,6 +149,30 @@ class InventarioMovilTests(BaseInventario):
 
 
 class InformeMovilTests(ActaBase):
+    def test_consulta_movil_solo_descarga_el_pdf_aprobado_de_la_version_solicitada(self):
+        self.ticket.estado = E.INFORME
+        self.ticket.save(update_fields=["estado"])
+        informe = InformeBorrador.objects.create(
+            ticket=self.ticket, destinatario="Empresa", asunto="Visita técnica",
+            introduccion="Revisión.", actividades="Se revisó la sede.", conclusiones="Verificado.",
+            estado=InformeBorrador.Estado.APROBADO,
+        )
+        contenido = b"%PDF-1.4\nDocumento aprobado"
+        informe.archivo.save("aprobado.pdf", ContentFile(contenido))
+        url = reverse("movil_informe_pdf", args=[self.ticket.radicado])
+        self.assertEqual(self.client.get(url).status_code, 401)
+        self.client.force_login(self.agente2)
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.client.force_login(self.agente)
+        report = self.client.get(reverse("movil_informe", args=[self.ticket.radicado])).json()
+        self.assertTrue(report["pdf_aprobado"])
+        self.assertEqual(self.client.get(url, {"version": "anterior"}).status_code, 409)
+        respuesta = self.client.get(url, {"version": report["version"]})
+        self.assertEqual(respuesta["Content-Type"], "application/pdf")
+        self.assertIn("no-store", respuesta["Cache-Control"])
+        self.assertEqual(b"".join(respuesta.streaming_content), contenido)
+        respuesta.close()
+
     def test_traslado_movil_pasa_pdf_y_tabla_aprobada_sin_repetir_la_propuesta(self):
         self.ticket.estado = E.INFORME
         self.ticket.save(update_fields=["estado"])
