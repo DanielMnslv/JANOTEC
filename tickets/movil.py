@@ -1,6 +1,8 @@
 from datetime import timedelta
 import json
+from uuid import UUID
 
+from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.http import FileResponse, JsonResponse
 from django.db.models import Q
@@ -11,7 +13,9 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_http_methods
 
 from comercial import servicios as comercial
-from cronograma.models import Actividad
+from cronograma import horas_validacion
+from cronograma.forms import CierreHorasExtraForm, ReporteHorasExtraForm
+from cronograma.models import Actividad, ReporteHorasExtra
 from inventario.servicios import en_poder_de
 
 from . import informe as informes, notificaciones
@@ -45,6 +49,8 @@ def visitas(request):
         "usuario_id": request.user.pk,
         "cargo": request.user.cargo,
         "tipos_acta": ActaSoporte.ACTIVIDADES,
+        "roles_horas_extras": dict(ReporteHorasExtra.Rol.choices),
+        "horas_extras": _horas_propias(request.user, hoy),
         "inventario": {
             "activos": [{"id": activo.pk, "placa": activo.placa, "nombre": activo.descripcion_corta}
                         for activo in activos],
@@ -79,6 +85,76 @@ def visitas(request):
                         if _informe_abierto(ticket) and _puede_entregar_informe(request.user, ticket) else None),
         } for ticket in tickets],
     })
+
+
+def _datos_horas(reporte):
+    return {
+        "id": reporte.pk,
+        "fecha": reporte.fecha.isoformat(),
+        "cliente": reporte.cliente,
+        "rol": reporte.rol_corto,
+        "inicio": reporte.hora_salida.strftime("%H:%M"),
+        "fin": reporte.hora_llegada.strftime("%H:%M") if reporte.hora_llegada else "",
+        "duracion": reporte.duracion,
+        "estado": reporte.get_validacion_display(),
+    }
+
+
+def _horas_propias(usuario, hoy):
+    reportes = ReporteHorasExtra.objects.filter(colaborador=usuario, fecha__year=hoy.year, fecha__month=hoy.month)
+    return [_datos_horas(reporte) for reporte in reportes]
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+def horas_extras(request):
+    if not request.user.is_authenticated:
+        return JsonResponse({"error": "Inicia sesión para consultar tus horas extras."}, status=401)
+    if not request.user.es_personal:
+        return JsonResponse({"error": "Esta cuenta no tiene acceso al área técnica."}, status=403)
+    if request.method == "GET":
+        return JsonResponse({"horas_extras": _horas_propias(request.user, timezone.localdate())})
+    if request.session.get("actuar_como_original"):
+        return JsonResponse({"error": "Usa tu propia cuenta para registrar tus horas."}, status=403)
+    try:
+        datos = json.loads(request.body)
+        if not isinstance(datos, dict) or not all(isinstance(v, str) for v in datos.values()):
+            raise ValueError
+        envio = UUID(datos.get("envio", ""))
+    except (ValueError, UnicodeError):
+        return JsonResponse({"error": "Los datos de horas extras no tienen un formato válido."}, status=400)
+    with transaction.atomic():
+        get_user_model().objects.select_for_update().get(pk=request.user.pk)
+        existente = ReporteHorasExtra.objects.filter(envio_movil=envio).first()
+        if existente:
+            if existente.colaborador_id != request.user.pk:
+                return JsonResponse({"error": "El identificador pertenece a otro reporte."}, status=409)
+            return JsonResponse(_datos_horas(existente))
+        datos_inicio = {campo: datos.get(campo, "") for campo in ("fecha", "hora_salida", "rol", "cliente", "motivo")}
+        datos_inicio["colaborador"] = request.user.pk
+        inicio = ReporteHorasExtraForm(datos_inicio, usuario=request.user, tardio=True)
+        if not inicio.is_valid():
+            return JsonResponse({"error": "Revisa el inicio de las horas extras.", "campos": inicio.errors}, status=422)
+        reporte = inicio.save(commit=False)
+        if not datos.get("hora_llegada"):
+            return JsonResponse({"error": "Escribe la hora real de fin."}, status=422)
+        fin = CierreHorasExtraForm({"hora_llegada": datos["hora_llegada"], "motivo": datos_inicio["motivo"]},
+                                   instance=reporte, tardio=True)
+        if not fin.is_valid():
+            return JsonResponse({"error": "Revisa el fin de las horas extras.", "campos": fin.errors}, status=422)
+        reporte = fin.save(commit=False)
+        fecha_fin = reporte.fecha + timedelta(days=reporte.hora_llegada < reporte.hora_salida)
+        error = horas_validacion.hora_valida_tardia(fecha_fin, reporte.hora_llegada)
+        if error:
+            return JsonResponse({"error": f"Hora de fin: {error}"}, status=422)
+        reporte.colaborador = reporte.registrado_por = reporte.cerrado_por = request.user
+        reporte.cerrado_en = timezone.now()
+        reporte.salida_tardia = reporte.llegada_tardia = True
+        reporte.motivo_salida = reporte.motivo_llegada = inicio.cleaned_data["motivo"].strip()
+        reporte.validacion = ReporteHorasExtra.Validacion.POR_VALIDAR
+        reporte.envio_movil = envio
+        reporte.save()
+        return JsonResponse(_datos_horas(reporte))
 
 
 def _datos_informe(ticket, borrador, usuario):

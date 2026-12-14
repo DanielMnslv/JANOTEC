@@ -522,6 +522,7 @@ class ReporteHorasExtra(models.Model):
         ANTERIOR = "anterior", "Registrado antes de la validación"
 
     colaborador = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="horas_extras")
+    envio_movil = models.UUIDField(null=True, blank=True, unique=True, editable=False)
     fecha = models.DateField(default=timezone.localdate)
     rol = models.CharField("en esta salida fue", max_length=12, choices=Rol.choices, blank=True)
     hora_salida = models.TimeField("hora de inicio")

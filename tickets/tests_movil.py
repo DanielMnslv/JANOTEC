@@ -9,7 +9,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from accounts.models import Usuario
-from cronograma.models import Actividad
+from cronograma.models import Actividad, ReporteHorasExtra
 from inventario import servicios
 from inventario.models import Activo, Lugar, MovimientoActivo
 from inventario.tests import BaseInventario
@@ -66,6 +66,34 @@ class VisitasMovilesTests(BaseTickets):
         self.assertEqual(respuesta["hoy"], hoy.isoformat())
         self.assertEqual([a["cliente"] for a in respuesta["cronograma"]], ["Principal"])
         self.assertEqual(respuesta["cronograma"][0]["insumos"], "Cable")
+
+    def test_horas_movil_registra_para_su_cuenta_y_no_duplica_un_reintento(self):
+        url = reverse("movil_horas_extras")
+        self.assertEqual(self.client.get(url).status_code, 401)
+        self.client.force_login(self.agente)
+        ahora = timezone.localtime()
+        salida = ahora - timedelta(hours=2)
+        llegada = ahora - timedelta(hours=1)
+        datos = {
+            "envio": str(uuid4()), "cliente": "Sede de prueba", "rol": "bus",
+            "fecha": salida.date().isoformat(), "hora_salida": salida.strftime("%H:%M"),
+            "hora_llegada": llegada.strftime("%H:%M"), "motivo": "Sin conexión durante la visita.",
+            "colaborador": str(self.agente2.pk),
+        }
+        invalido = self.client.post(url, {**datos, "motivo": "corto"}, content_type="application/json")
+        self.assertEqual(invalido.status_code, 422)
+        self.assertFalse(ReporteHorasExtra.objects.exists())
+        registrado = self.client.post(url, datos, content_type="application/json")
+        self.assertEqual(registrado.status_code, 200, registrado.content)
+        self.assertEqual(self.client.post(url, datos, content_type="application/json").json(), registrado.json())
+        reporte = ReporteHorasExtra.objects.get()
+        self.assertEqual(reporte.colaborador, self.agente)
+        self.assertTrue(reporte.salida_tardia and reporte.llegada_tardia)
+        self.assertEqual(reporte.validacion, ReporteHorasExtra.Validacion.POR_VALIDAR)
+        self.assertEqual(reporte.minutos, 60)
+        self.client.force_login(self.agente2)
+        self.assertEqual(self.client.get(url).json()["horas_extras"], [])
+        self.assertEqual(self.client.post(url, datos, content_type="application/json").status_code, 409)
 
 
 class ActaMovilTests(ActaBase):
