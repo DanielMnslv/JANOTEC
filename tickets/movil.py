@@ -6,9 +6,11 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET
 
+from cronograma.models import Actividad
+from inventario.servicios import en_poder_de
+
 from .models import ActaSoporte, Ticket
 from .permisos import tickets_visibles
-from cronograma.models import Actividad
 from .views import _puede_diligenciar_acta, _version_visita
 
 
@@ -27,11 +29,19 @@ def visitas(request):
     actividades = Actividad.objects.filter(
         encargados=request.user, fecha__range=(lunes, lunes + timedelta(days=6)),
     ).filter(Q(ticket__isnull=True) | Q(ticket_id__in=visibles.values("pk"))).select_related("ticket")
+    activos, insumos = en_poder_de(request.user)
     return JsonResponse({
         "nombre": request.user.get_full_name() or request.user.username,
         "usuario_id": request.user.pk,
         "cargo": request.user.cargo,
         "tipos_acta": ActaSoporte.ACTIVIDADES,
+        "inventario": {
+            "activos": [{"id": activo.pk, "placa": activo.placa, "nombre": activo.descripcion_corta}
+                        for activo in activos],
+            "insumos": [{"id": insumo.pk, "codigo": insumo.codigo, "nombre": insumo.descripcion,
+                         "unidad": insumo.get_unidad_display(), "saldo": format(saldo.normalize(), "f")}
+                        for insumo, saldo in insumos],
+        },
         "hoy": hoy.isoformat(),
         "cronograma": [{
             "fecha": actividad.fecha.isoformat(),

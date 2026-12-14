@@ -7,6 +7,9 @@ from django.urls import reverse
 from django.utils import timezone
 
 from cronograma.models import Actividad
+from inventario import servicios
+from inventario.models import Activo, Lugar, MovimientoActivo
+from inventario.tests import BaseInventario
 
 from .models import ActaSoporte
 from .tests import ActaBase, BaseTickets, E
@@ -77,11 +80,21 @@ class ActaMovilTests(ActaBase):
             datos = self.datos_acta()
             datos = {clave: valor for clave, valor in datos.items() if not clave.startswith("equipos-")}
             datos.update({
-                "equipos-TOTAL_FORMS": "0",
-                "equipos-INITIAL_FORMS": "0",
                 "evidencias_resultado": SimpleUploadedFile("evidencia.jpg", b"\xff\xd8\xff" + b"0" * 20,
                                                           content_type="image/jpeg"),
             })
+            for prefijo, equipo, propiedad in (
+                ("equipos", "Domo", "cliente"), ("utilizados", "Cable", ""),
+                ("retirados", "Sensor", "cliente"), ("requeridos", "Fuente", ""),
+            ):
+                datos.update({
+                    f"{prefijo}-TOTAL_FORMS": "1",
+                    f"{prefijo}-INITIAL_FORMS": "0",
+                    f"{prefijo}-0-equipo": equipo,
+                    f"{prefijo}-0-cantidad": "2",
+                })
+                if propiedad:
+                    datos[f"{prefijo}-0-propiedad"] = propiedad
             return self.client.post(url, datos, headers={
                 "X-Janotec-Usuario": str(agenda["usuario_id"]),
                 "X-Janotec-Visita": visita["version_acta"],
@@ -94,3 +107,39 @@ class ActaMovilTests(ActaBase):
         acta = ActaSoporte.objects.get(envio_campo=envio)
         self.assertEqual(acta.firmas.count(), 2)
         self.assertEqual(acta.evidencias.count(), 1)
+        self.assertEqual(
+            set(acta.equipos.values_list("clase", "equipo", "cantidad")),
+            {("intervenido", "Domo", "2"), ("utilizado", "Cable", "2"),
+             ("retirado", "Sensor", "2"), ("requerido", "Fuente", "2")},
+        )
+
+
+class InventarioMovilTests(BaseInventario):
+    def test_inventario_propio_y_consumo_movil_sin_duplicar(self):
+        self.entregar()
+        Activo.objects.create(placa="OTRO-TECNICO", lugar=Lugar.TECNICO, tecnico=self.agente2)
+        self.client.force_login(self.agente)
+        agenda = self.client.get(reverse("movil_visitas")).json()
+        self.assertEqual([a["id"] for a in agenda["inventario"]["activos"]], [self.camara.pk])
+        self.assertEqual([(i["id"], i["saldo"]) for i in agenda["inventario"]["insumos"]],
+                         [(self.cable.pk, "40")])
+        visita = next(v for v in agenda["visitas"] if v["radicado"] == self.ticket.radicado)
+        url = reverse("acta_nueva", args=[self.ticket.radicado])
+        headers = {
+            "X-Janotec-Envio": str(uuid4()),
+            "X-Janotec-Usuario": str(self.agente.pk),
+            "X-Janotec-Visita": visita["version_acta"],
+        }
+
+        def enviar(cantidad):
+            return self.client.post(url, self.datos_acta(
+                usar_activo=[self.camara.pk], **{f"usar_insumo_{self.cable.pk}": cantidad},
+            ), headers=headers)
+
+        self.assertEqual(enviar("41").status_code, 422)
+        self.assertEqual(servicios.disponible_en(self.cable, Lugar.TECNICO, self.agente), 40)
+        respuesta = enviar("25")
+        self.assertEqual(respuesta.status_code, 200, respuesta.content)
+        self.assertEqual(enviar("25").json(), respuesta.json())
+        self.assertEqual(servicios.disponible_en(self.cable, Lugar.TECNICO, self.agente), 15)
+        self.assertEqual(self.camara.movimientos.filter(tipo=MovimientoActivo.Tipo.INSTALACION).count(), 1)
