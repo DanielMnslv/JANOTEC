@@ -7,6 +7,7 @@ from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 
+from accounts.models import Usuario
 from cronograma.models import Actividad
 from inventario import servicios
 from inventario.models import Activo, Lugar, MovimientoActivo
@@ -147,6 +148,60 @@ class InventarioMovilTests(BaseInventario):
 
 
 class InformeMovilTests(ActaBase):
+    def test_direccion_devuelve_y_aprueba_la_version_en_revision(self):
+        self.ticket.estado = E.INFORME
+        self.ticket.save(update_fields=["estado"])
+        informe = InformeBorrador.objects.create(
+            ticket=self.ticket, destinatario="Empresa de prueba", asunto="Visita técnica",
+            introduccion="Revisión.", actividades="Se revisó una cámara.", conclusiones="Quedó operativa.",
+            estado=InformeBorrador.Estado.REVISION,
+        )
+        url = reverse("movil_informe", args=[self.ticket.radicado])
+
+        def decidir(accion, version, motivo=""):
+            return self.client.post(url, {"accion": accion, "version": version, "motivo": motivo},
+                                    content_type="application/json")
+
+        self.client.force_login(self.supervisor)
+        consulta = self.client.get(url).json()
+        self.assertFalse(consulta["puede_decidir_revision"])
+        self.assertEqual(decidir("aprobar", consulta["version"]).status_code, 403)
+
+        direccion = Usuario.objects.create_user("direccion-movil", rol="direccion")
+        self.client.force_login(direccion)
+        consulta = self.client.get(url).json()
+        self.assertTrue(consulta["puede_decidir_revision"])
+        self.assertEqual(decidir("aprobar", "version-antigua").status_code, 409)
+        self.assertEqual(decidir("devolver", consulta["version"], "No").status_code, 422)
+        with patch("tickets.notificaciones.informe_revisado") as notificar:
+            with self.captureOnCommitCallbacks(execute=True):
+                devolucion = decidir("devolver", consulta["version"], "Aclara el diagnóstico.")
+                repetida = decidir("devolver", consulta["version"], "Aclara el diagnóstico.")
+            self.assertEqual(devolucion.status_code, 200, devolucion.content)
+            self.assertTrue(devolucion.json()["editable"])
+            self.assertEqual(repetida.status_code, 409)
+            notificar.assert_called_once()
+            self.assertFalse(notificar.call_args.kwargs["aprobado"])
+
+        informe.refresh_from_db()
+        informe.estado = InformeBorrador.Estado.REVISION
+        informe.save()
+        version = self.client.get(url).json()["version"]
+        with patch("tickets.informe.pdf", return_value=("aprobado.pdf", b"%PDF-1.4")) as generar_pdf, \
+             patch("tickets.notificaciones.informe_revisado") as notificar:
+            with self.captureOnCommitCallbacks(execute=True):
+                aprobacion = decidir("aprobar", version)
+                repetida = decidir("aprobar", version)
+            self.assertEqual(aprobacion.status_code, 200, aprobacion.content)
+            self.assertFalse(aprobacion.json()["editable"])
+            self.assertEqual(repetida.status_code, 409)
+            generar_pdf.assert_called_once()
+            notificar.assert_called_once()
+            self.assertTrue(notificar.call_args.kwargs["aprobado"])
+        informe.refresh_from_db()
+        self.assertEqual(informe.aprobado_por, direccion)
+        self.assertTrue(informe.archivo)
+
     def test_solo_coordinacion_envia_a_revision_y_el_reintento_no_notifica_dos_veces(self):
         url = reverse("movil_informe", args=[self.ticket.radicado])
         self.ticket.estado = E.INFORME

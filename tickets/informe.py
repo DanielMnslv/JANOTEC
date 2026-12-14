@@ -719,7 +719,7 @@ def enviar_a_direccion(borrador, usuario, *, notificar=True):
         notificaciones.informe_para_aprobar(borrador, usuario)
 
 
-def devolver(borrador, usuario, motivo):
+def devolver(borrador, usuario, motivo, *, notificar=True):
     """Dirección devuelve el informe a coordinación con lo que hay que corregir; vuelve a borrador."""
     from . import notificaciones
     from .models import Seguimiento
@@ -728,7 +728,8 @@ def devolver(borrador, usuario, motivo):
     borrador.save(update_fields=["estado", "actualizado"])
     Seguimiento.objects.create(ticket=borrador.ticket, autor=usuario, tipo=Seguimiento.Tipo.NOTA_INTERNA, interno=True,
                                mensaje=f"Devolvió el informe técnico para corregir: {motivo}")
-    notificaciones.informe_revisado(borrador, usuario, aprobado=False, motivo=motivo)
+    if notificar:
+        notificaciones.informe_revisado(borrador, usuario, aprobado=False, motivo=motivo)
 
 
 def aprobar(borrador, usuario):

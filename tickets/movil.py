@@ -15,7 +15,7 @@ from inventario.servicios import en_poder_de
 
 from . import informe as informes, notificaciones
 from .forms import InformeBorradorForm
-from .models import ActaSoporte, InformeBorrador, Ticket
+from .models import ActaSoporte, InformeBorrador, Seguimiento, Ticket
 from .permisos import tickets_visibles
 from .views import _informe_abierto, _puede_diligenciar_acta, _puede_entregar_informe, _version_visita
 
@@ -94,6 +94,7 @@ def _datos_informe(ticket, borrador, usuario):
         "estado": estado,
         "editable": editable,
         "puede_enviar_revision": editable and usuario.es_supervisor and not usuario.es_direccion,
+        "puede_decidir_revision": bool(usuario.es_direccion and borrador and borrador.en_revision),
         "campos": campos,
     }
 
@@ -114,15 +115,21 @@ def informe(request, radicado):
         return JsonResponse(_datos_informe(ticket, informes.vigente(ticket), request.user))
     try:
         datos = json.loads(request.body)
-        if not isinstance(datos, dict) or not isinstance(datos.get("campos"), dict):
+        if not isinstance(datos, dict):
             raise ValueError
-        campos = datos["campos"]
         accion = datos.get("accion", "guardar")
-        if accion not in ("guardar", "enviar_revision") or any(not isinstance(valor, str) for valor in campos.values()):
+        if accion not in ("guardar", "enviar_revision", "aprobar", "devolver"):
+            raise ValueError
+        es_decision = accion in ("aprobar", "devolver")
+        campos = datos.get("campos", {} if es_decision else None)
+        motivo = datos.get("motivo", "")
+        if not isinstance(campos, dict) or any(not isinstance(valor, str) for valor in campos.values()) or not isinstance(motivo, str):
             raise ValueError
     except (ValueError, UnicodeError):
         return JsonResponse({"error": "El formato del informe no es válido."}, status=400)
     enviar_revision = accion == "enviar_revision"
+    if es_decision and not request.user.es_direccion:
+        return JsonResponse({"error": "Solo Dirección puede aprobar o devolver informes."}, status=403)
     if enviar_revision and (not request.user.es_supervisor or request.user.es_direccion):
         return JsonResponse({"error": "Solo coordinación puede enviar el informe a revisión."}, status=403)
     with transaction.atomic():
@@ -131,6 +138,8 @@ def informe(request, radicado):
             return JsonResponse({"error": "Cambió el estado o la asignación del informe."}, status=409)
         borrador = ticket.informes_borrador.select_for_update().first()
         actual = _datos_informe(ticket, borrador, request.user)
+        if es_decision:
+            return _decidir_revision(request.user, ticket, borrador, actual, accion, datos.get("version"), motivo.strip())
         form = InformeBorradorForm(campos, instance=borrador)
         if enviar_revision and borrador and borrador.en_revision:
             if form.is_valid() and form.cleaned_data == actual["campos"]:
@@ -161,3 +170,23 @@ def informe(request, radicado):
             informes.enviar_a_direccion(borrador, request.user, notificar=False)
             transaction.on_commit(lambda: notificaciones.informe_para_aprobar(borrador, request.user), robust=True)
         return JsonResponse(_datos_informe(ticket, borrador, request.user))
+
+
+def _decidir_revision(usuario, ticket, borrador, actual, accion, version, motivo):
+    if not actual["puede_decidir_revision"] or version != actual["version"]:
+        return JsonResponse({"error": "La versión o el estado del informe cambió. Actualiza los tickets y revisa el informe."},
+                            status=409)
+    if accion == "devolver":
+        if not 5 <= len(motivo) <= 1000:
+            return JsonResponse({"error": "Escribe qué debe corregirse (entre 5 y 1000 caracteres)."}, status=422)
+        informes.devolver(borrador, usuario, motivo, notificar=False)
+        transaction.on_commit(lambda: notificaciones.informe_revisado(
+            borrador, usuario, aprobado=False, motivo=motivo), robust=True)
+    else:
+        if borrador.es_estudio and not (borrador.suministros.strip() or borrador.servicios.strip()):
+            return JsonResponse({"error": "El informe necesita equipos, materiales o servicios requeridos."}, status=422)
+        informes.aprobar(borrador, usuario)
+        Seguimiento.objects.create(ticket=ticket, autor=usuario, tipo=Seguimiento.Tipo.NOTA_INTERNA, interno=True,
+                                   mensaje="Aprobó el informe técnico y lo pasó a limpio: ya se puede entregar.")
+        transaction.on_commit(lambda: notificaciones.informe_revisado(borrador, usuario, aprobado=True), robust=True)
+    return JsonResponse(_datos_informe(ticket, borrador, usuario))
