@@ -114,11 +114,13 @@ def coordinacion(usuario):
     f = _Filtro(usuario)
     tecnicos = f.tickets(Ticket.objects.filter(area=Ticket.Area.TECNICA)).select_related("empresa")
     grupos = []
-    items = [_item(f"{t.radicado} · {_cliente(t)}", f"Radicado {_hace(t.creado)}.",
+    solo_cronograma = usuario.lleva_cronograma and not usuario.es_coordinador  # cronograma e informes, sin recepcionar
+    items = [] if solo_cronograma else [_item(f"{t.radicado} · {_cliente(t)}", f"Radicado {_hace(t.creado)}.",
                    reverse("recepcionar", args=[t.radicado]), "Recepcionar", t.prioridad in ("alta", "critica") or _dias(t.creado) >= 1, ticket=t)
              for t in tecnicos.filter(estado=E.GENERADO).order_by("creado")]
-    grupos.append(_grupo("recepcionar", "Por recepcionar", "bi-inbox", items,
-                         "Tickets nuevos: asigne técnico, prioridad e impacto.", reverse("panel") + "?estado=generado"))
+    if not solo_cronograma:
+        grupos.append(_grupo("recepcionar", "Por recepcionar", "bi-inbox", items,
+                             "Tickets nuevos: asigne técnico, prioridad e impacto.", reverse("panel") + "?estado=generado"))
     items = [_item(f"{t.radicado} · {_cliente(t)}", f"{t.get_estado_display()} {_hace(t.actualizado)}"
                    f"{' · ' + str(t.asignado_a) if t.asignado_a_id else ' · sin técnico'}.",
                    reverse("cronograma:semana"), "Programar visita", _dias(t.actualizado) >= 3, ticket=t)
@@ -131,7 +133,9 @@ def coordinacion(usuario):
     grupos.append(_grupo("sin_acta", "Visitas pasadas sin acta", "bi-clipboard-x", _visitas_sin_acta(usuario),
                          "La fecha de la visita ya pasó y nadie diligenció el acta. Si no se hizo, aplácela o reprográmela."))
     grupos.append(_grupo("informes", "Informes técnicos", "bi-file-earmark-text", _informes_coordinacion(usuario),
-                         "Genere el borrador, revíselo y envíelo a dirección. Cuando dirección lo apruebe, entréguelo."))
+                         "Genere el borrador, revíselo y envíelo a dirección. Cuando dirección lo apruebe, entréguelo."
+                         if usuario.revisa_informes else
+                         "Genere el borrador, redáctelo y páselo a revisión del Coordinador TIC, que lo envía a dirección."))
     hoy, ahora = timezone.localdate(), timezone.now()
     A = Actividad.Autorizacion
     items = []
@@ -152,6 +156,8 @@ def coordinacion(usuario):
                                "Reprogramar", True, ticket=a.ticket))
     grupos.append(_grupo("autorizaciones", "Autorizaciones del cliente", "bi-envelope-exclamation", items,
                          "Visitas próximas sin autorización enviada, sin respuesta en 48 horas o rechazadas."))
+    if solo_cronograma:
+        return grupos
     if not usuario.es_direccion:  # dirección ya las ve en «Por aprobar»
         salidas = [i for i in por_aprobar(usuario)["items"] if i["titulo"].startswith("Salida de material")]
         grupos.append(_grupo("salidas", "Salidas de material por autorizar", "bi-box-arrow-right", salidas,
@@ -212,6 +218,20 @@ def _informes_coordinacion(usuario):
                                _ficha(t), "Entregar informe", True, ticket=t))
         elif borrador.en_revision:
             items.append(_item(titulo, f"En revisión de dirección desde {_hace(borrador.actualizado)}.", url, "Ver informe", ticket=t))
+        elif borrador.listo_para_revisar:
+            quien = borrador.listo_por.get_full_name() if borrador.listo_por else "Quien lo redactó"
+            if usuario.revisa_informes:
+                items.append(_item(titulo, f"{quien} lo pasó a revisión {_hace(borrador.listo_en)}: revíselo y envíelo a dirección.",
+                                   url, "Revisar y enviar a dirección", True, ticket=t))
+            else:
+                items.append(_item(titulo, f"En revisión del Coordinador TIC desde {_hace(borrador.listo_en)}.", url,
+                                   "Ver informe", ticket=t))
+        elif not usuario.revisa_informes:
+            devuelto = t.seguimientos.filter(mensaje__startswith="Devolvió el informe técnico").filter(
+                creado__gte=borrador.actualizado).exists()
+            items.append(_item(titulo, ("Se lo devolvieron con observaciones: corríjalo y páselo otra vez a revisión."
+                                        if devuelto else "Redáctelo y páselo a revisión del Coordinador TIC."),
+                               url, "Redactar informe", devuelto or _dias(borrador.actualizado) >= 2, ticket=t))
         else:
             devuelto = t.seguimientos.filter(mensaje__startswith="Devolvió el informe técnico para corregir").filter(
                 creado__gte=borrador.actualizado).exists()
@@ -429,7 +449,7 @@ def areas_de(usuario):
     areas = []
     if usuario.es_direccion:
         areas.append(("Dirección", lambda: [por_aprobar(usuario)]))
-    if usuario.es_coordinador:
+    if usuario.es_coordinador or usuario.lleva_cronograma:
         areas.append(("Coordinación técnica", lambda: coordinacion(usuario)))
     if usuario.rol == U.Rol.AGENTE or usuario.tambien_tecnico:
         areas.append(("Mis visitas", lambda: tecnico(usuario)))

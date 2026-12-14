@@ -302,6 +302,37 @@ def informe_para_aprobar(borrador, autor):
     )
 
 
+def informe_para_revisar(borrador, autor):
+    """Al Coordinador TIC: el encargado terminó el informe y lo pasó a su revisión antes de dirección."""
+    from accounts.models import Usuario
+
+    ticket = borrador.ticket
+    base = _enlace(ticket).rsplit('/', 1)[0]
+    _enviar(
+        f"[{ticket.radicado}] Informe técnico para revisar: {ticket.asunto}",
+        "\n".join([f"{autor.get_full_name() or autor.username} terminó el {borrador.get_tipo_display().split(' (')[0].lower()} "
+                    "y lo pasó a su revisión.", "",
+                    f"Empresa: {ticket.empresa}" + (f" · Sede: {ticket.sede}" if ticket.sede else ""), "",
+                    "Revíselo y envíelo a dirección para su aprobación o devuélvalo con lo que hay que corregir. Si dirección "
+                    "está muy ocupada, puede entregarlo como urgente (a la propuesta o al cliente) desde el ticket.", "",
+                    f"Ver el informe en limpio (PDF): {base}/informe/borrador.pdf",
+                    f"Revisar y enviar: {base}/informe/borrador/"]),
+        list(Usuario.revisores_informes().values_list("email", flat=True)),
+    )
+
+
+def informe_devuelto_al_autor(borrador, autor, destino, motivo):
+    """A quien redactó el informe: el Coordinador TIC se lo devolvió con lo que hay que corregir."""
+    ticket = borrador.ticket
+    _enviar(
+        f"[{ticket.radicado}] Informe técnico devuelto para corregir: {ticket.asunto}",
+        "\n".join([f"{autor.get_full_name() or autor.username} revisó el informe técnico y lo devolvió para corregir:", "",
+                    motivo, "", "Corríjalo y páselo otra vez a revisión.", "",
+                    f"Corregir el informe: {_enlace(ticket).rsplit('/', 1)[0]}/informe/borrador/"]),
+        [destino.email],
+    )
+
+
 def informe_urgente(ticket, autor, motivo, destino):
     """A dirección: coordinación entregó el informe técnico sin su aprobación por urgencia; lo revisa después."""
     from accounts.models import Usuario
@@ -324,7 +355,7 @@ def informe_revisado(borrador, autor, aprobado, motivo=""):
     from accounts.models import Usuario
 
     ticket = borrador.ticket
-    destinos = list(Usuario.coordinadores().values_list("email", flat=True))
+    destinos = list(Usuario.encargados_cronograma().values_list("email", flat=True))
     if borrador.creado_por:
         destinos.append(borrador.creado_por.email)
     quien = autor.get_full_name() or autor.username

@@ -191,7 +191,7 @@ def correos_coordinacion():
     from accounts.models import Usuario
     from accounts.prueba import q_de_prueba
 
-    correos = list(Usuario.coordinadores().exclude(q_de_prueba())
+    correos = list(Usuario.encargados_cronograma().exclude(q_de_prueba())
                    .exclude(email="").values_list("email", flat=True))
     return correos or [getattr(settings, "NOTIFICAR_SOPORTE_EMAIL", "")]
 

@@ -74,7 +74,7 @@ Qué vigilar: visitas próximas que necesitan vehículo o viáticos y aún no lo
 
 Acta de soporte: la llena el técnico al terminar la visita, también desde el celular sin internet (queda en «Visitas guardadas» y se sube cuando vuelve la señal). Registra el resultado (solucionado, parcial o con recomendaciones), los equipos revisados, hallazgos y oportunidades comerciales. Se genera en PDF y se envía al cliente.
 
-Informes: hay borradores de informe de visita, de estudio y de entrega. Pasan por borrador, revisión y aprobado; Dirección los aprueba. El botón «Mejorar redacción» ayuda a escribir el texto con IA.
+Informes: hay borradores de informe de visita, de estudio y de entrega. Pasan por borrador, revisión y aprobado; Dirección los aprueba. Roles desde el 14/12/2026 (tras la salida de jguana): Jorge Alberto Espinosa Calderón (jespinosa, j.espinosa@janotec.app) es el encargado principal del cronograma y quien redacta los informes; cuando termina uno oprime «Pasar a revisión del Coordinador TIC». Daniel Felipe Jiménez (Coordinador TIC) lo revisa y lo envía a dirección, o se lo devuelve a Jorge con observaciones; si dirección está muy ocupada, Daniel lo entrega como urgente desde el ticket: pasa a Administrativa para la propuesta o al cliente (y el ticket se cierra solo si el cliente no responde). Jorge no envía a dirección ni entrega urgentes. En Configuración → Usuarios, la casilla «encargado del cronograma y de los informes» da ese rol. El botón «Mejorar redacción» ayuda a escribir el texto con IA.
 
 Hallazgos y oportunidades: lo que el técnico encuentra en campo puede convertirse en oportunidad comercial y pasar al módulo Comercial.
 

@@ -1693,7 +1693,7 @@ def entregar_informe(request, radicado):
     urgente = request.POST.get("urgente") == "1"
     motivo_urgencia = " ".join(request.POST.get("motivo_urgencia", "").split())[:500]
     if not (borrador and borrador.aprobado) and not request.user.es_direccion:
-        if not (urgente and request.user.es_supervisor):
+        if not (urgente and request.user.revisa_informes):
             messages.error(request, "El informe debe estar aprobado por dirección antes de entregarlo. Si es urgente, "
                                     "coordinación puede entregarlo marcando «Entrega urgente» con el motivo.")
             return redirect(ticket)
@@ -1972,8 +1972,18 @@ def informe_borrador(request, radicado):
             messages.error(request, "El informe está en revisión de dirección: solo dirección lo corrige, lo aprueba o lo devuelve.")
             return redirect("informe_borrador", radicado)
         if (accion == "aprobar" and not request.user.es_direccion
-                or accion == "enviar" and not request.user.es_supervisor):
+                or accion == "enviar" and not (request.user.revisa_informes or request.user.es_direccion)
+                or accion == "listo" and not (request.user.lleva_cronograma and not request.user.revisa_informes)
+                or accion == "devolver_autor" and not (request.user.revisa_informes and borrador.listo_para_revisar)):
             raise PermissionDenied
+        if accion == "devolver_autor":
+            motivo = request.POST.get("motivo_autor", "").strip()
+            if len(motivo) < 5:
+                messages.error(request, "Escriba qué hay que corregir para devolver el informe.")
+                return redirect("informe_borrador", radicado)
+            inf.devolver_al_autor(borrador, request.user, motivo[:1000])
+            messages.info(request, "Informe devuelto a quien lo redactó, con sus observaciones.")
+            return redirect(ticket)
         if accion == "devolver":
             if not (request.user.es_direccion and borrador.en_revision):
                 raise PermissionDenied
@@ -2007,6 +2017,14 @@ def informe_borrador(request, radicado):
                     ImagenEquipoInforme.objects.create(borrador=borrador, descripcion=descripcion[:300], archivo=archivo)
             for e in errores:
                 messages.warning(request, e)
+            if accion == "listo" and not errores:
+                if borrador.es_estudio and not (borrador.suministros.strip() or borrador.servicios.strip()):
+                    messages.error(request, "Antes de pasarlo a revisión escriba los equipos y materiales requeridos, los "
+                                            "servicios, o ambos: con ellos administrativa arma la propuesta.")
+                    return redirect("informe_borrador", radicado)
+                inf.pasar_a_revision(borrador, request.user)
+                messages.success(request, "Informe pasado a revisión del Coordinador TIC. Le avisamos por correo.")
+                return redirect(ticket)
             if accion in ("enviar", "aprobar") and not errores:
                 if borrador.es_estudio and not (borrador.suministros.strip() or borrador.servicios.strip()):
                     messages.error(request, "Antes de enviarlo o aprobarlo escriba los equipos y materiales requeridos, los "
@@ -2042,7 +2060,8 @@ def informe_borrador(request, radicado):
         "puede_corregir_entregado": puede_corregir_entregado and (not es_correccion or borrador.aprobado),
         "es_correccion": es_correccion,
         "puede_reabrir_informe": _informe_abierto(ticket) and _puede_reabrir_informe(request.user, borrador),
-        "puede_enviar": request.user.es_supervisor and not request.user.es_direccion,
+        "puede_enviar": request.user.revisa_informes and not request.user.es_direccion,
+        "puede_pasar_revision": request.user.lleva_cronograma and not request.user.revisa_informes,
         "bloqueado": borrador.en_revision and not request.user.es_direccion})
 
 

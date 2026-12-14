@@ -12,7 +12,7 @@
     <div class="small text-muted-jn">{{ ticket.asunto }}</div>
   </div>
   <div class="d-flex gap-2 align-items-center">
-    {% if borrador.aprobado %}<span class="badge text-bg-success">Aprobado · pasado a limpio</span>{% elif borrador.en_revision %}<span class="badge text-bg-info">En revisión de dirección</span>{% else %}<span class="badge text-bg-warning">Borrador</span>{% endif %}
+    {% if borrador.aprobado %}<span class="badge text-bg-success">Aprobado · pasado a limpio</span>{% elif borrador.en_revision %}<span class="badge text-bg-info">En revisión de dirección</span>{% elif borrador.listo_para_revisar %}<span class="badge text-bg-info">En revisión del Coordinador TIC</span>{% else %}<span class="badge text-bg-warning">Borrador</span>{% endif %}
     <a class="btn btn-outline-primary btn-sm" href="{% url 'informe_borrador_pdf' ticket.radicado %}" target="_blank" rel="noopener"><i class="bi bi-file-earmark-pdf"></i> {% if borrador.aprobado %}Ver informe aprobado{% elif borrador.en_revision %}Ver informe en limpio{% else %}Ver PDF borrador{% endif %}</a>
   </div>
 </div>
@@ -42,8 +42,10 @@
     {% if borrador.en_revision %}
       {% if puede_aprobar %}Coordinación lo envió para su aprobación (oprima «Ver informe en limpio» para verlo como quedará): añada, modifique o corrija lo que considere y oprima <b>Aprobar y pasar a limpio</b>, o devuélvalo con lo que hay que corregir.{% else %}Está en revisión de dirección: dirección lo aprueba o lo devuelve con observaciones.{% endif %}
     {% elif puede_aprobar %}Cuando quede bien, oprima <b>Aprobar y pasar a limpio</b>.
-    {% elif puede_enviar %}Cuando quede bien, oprima <b>Enviar a dirección</b>: dirección lo revisa y lo aprueba.
-    {% else %}Coordinación lo revisa y lo envía a dirección, que lo aprueba.{% endif %}
+    {% elif puede_enviar %}Revíselo y, cuando quede bien, oprima <b>Enviar a dirección</b>: dirección lo aprueba. Si hay que corregir, devuélvalo a quien lo redactó. Si dirección está muy ocupada, entréguelo como urgente desde el ticket (a la propuesta o al cliente).
+    {% elif borrador.listo_para_revisar %}Ya lo pasó a revisión: el Coordinador TIC lo revisa y lo envía a dirección. Mientras tanto puede seguir corrigiéndolo.
+    {% elif puede_pasar_revision %}Cuando quede bien, oprima <b>Pasar a revisión del Coordinador TIC</b>: él lo revisa y lo envía a dirección.
+    {% else %}El Coordinador TIC lo revisa y lo envía a dirección, que lo aprueba.{% endif %}
   </div>
 {% endif %}
 
@@ -51,11 +53,13 @@
 <div class="card mb-3 border-primary-subtle">
   <div class="card-body py-3">
     <div class="d-flex flex-wrap align-items-center gap-2 small mb-2">
-      <span class="badge rounded-pill {% if not borrador.en_revision and not borrador.aprobado %}text-bg-warning{% else %}text-bg-success{% endif %}">1 · Coordinación revisa y envía</span>
+      <span class="badge rounded-pill {% if not borrador.en_revision and not borrador.aprobado and not borrador.listo_para_revisar %}text-bg-warning{% else %}text-bg-success{% endif %}">1 · Se redacta</span>
       <i class="bi bi-chevron-right text-muted-jn"></i>
-      <span class="badge rounded-pill {% if borrador.en_revision %}text-bg-info{% elif borrador.aprobado %}text-bg-success{% else %}text-bg-light border{% endif %}">2 · Dirección aprueba</span>
+      <span class="badge rounded-pill {% if borrador.listo_para_revisar %}text-bg-warning{% elif borrador.en_revision or borrador.aprobado %}text-bg-success{% else %}text-bg-light border{% endif %}">2 · Coordinador TIC revisa y envía</span>
       <i class="bi bi-chevron-right text-muted-jn"></i>
-      <span class="badge rounded-pill {% if borrador.aprobado %}text-bg-success{% else %}text-bg-light border{% endif %}">3 · Coordinación lo entrega</span>
+      <span class="badge rounded-pill {% if borrador.en_revision %}text-bg-info{% elif borrador.aprobado %}text-bg-success{% else %}text-bg-light border{% endif %}">3 · Dirección aprueba</span>
+      <i class="bi bi-chevron-right text-muted-jn"></i>
+      <span class="badge rounded-pill {% if borrador.aprobado %}text-bg-success{% else %}text-bg-light border{% endif %}">4 · Se entrega</span>
     </div>
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
       <div class="fw-semibold">
@@ -63,13 +67,18 @@
         {% elif not en_informe %}<i class="bi bi-lock"></i> El informe se trabaja con el ticket en «Informe en elaboración».
         {% elif borrador.en_revision and puede_aprobar %}<i class="bi bi-arrow-right-circle text-primary"></i> Le toca a usted: revíselo y apruébelo, o devuélvalo con observaciones.
         {% elif borrador.en_revision %}<i class="bi bi-hourglass-split"></i> Está con dirección. Le avisaremos por correo cuando lo apruebe o lo devuelva.
+        {% elif puede_enviar and borrador.listo_para_revisar %}<i class="bi bi-arrow-right-circle text-primary"></i> Le toca a usted: {{ borrador.listo_por.get_full_name|default:"quien lo redactó" }} lo pasó a revisión. Revíselo y envíelo a dirección o devuélvalo.
         {% elif puede_enviar %}<i class="bi bi-arrow-right-circle text-primary"></i> Le toca a usted: revise el texto y oprima «Enviar a dirección».
+        {% elif puede_pasar_revision and borrador.listo_para_revisar %}<i class="bi bi-hourglass-split"></i> Está con el Coordinador TIC. Le avisamos por correo si lo devuelve.
+        {% elif puede_pasar_revision %}<i class="bi bi-arrow-right-circle text-primary"></i> Le toca a usted: termine el informe y páselo a revisión del Coordinador TIC.
         {% elif puede_aprobar %}<i class="bi bi-arrow-right-circle text-primary"></i> Puede aprobarlo directamente si ya está bien.
         {% else %}Coordinación lo revisa y lo envía a dirección.{% endif %}
       </div>
       <div class="d-flex flex-wrap gap-2">
         {% if borrador.aprobado and not es_correccion and en_informe %}<a class="btn btn-accent btn-sm" href="{{ ticket.get_absolute_url }}#informe"><i class="bi bi-box-arrow-up-right"></i> Ir a entregar</a>
         {% elif en_informe and not bloqueado %}
+          {% if puede_pasar_revision and not borrador.listo_para_revisar %}<button form="form-informe" class="btn btn-accent btn-sm" name="accion" value="listo" onclick="return confirm('Se guarda y se le avisa al Coordinador TIC para que lo revise y lo envíe a dirección. ¿Pasar a revisión?')"><i class="bi bi-send-check"></i> Pasar a revisión del Coordinador TIC</button>{% endif %}
+          {% if puede_enviar and borrador.listo_para_revisar %}<a class="btn btn-outline-danger btn-sm" href="#motivo-autor"><i class="bi bi-arrow-return-left"></i> Devolver a quien lo redactó</a>{% endif %}
           {% if puede_enviar %}<button form="form-informe" class="btn btn-accent btn-sm" name="accion" value="enviar" onclick="return confirm('Se envía a dirección para su revisión y aprobación; mientras tanto no se puede corregir. ¿Enviar?')"><i class="bi bi-send"></i> Enviar a dirección</button>{% endif %}
           {% if puede_aprobar %}<button form="form-informe" class="btn btn-accent btn-sm" name="accion" value="aprobar" onclick="return confirm('Se genera el PDF definitivo y queda como informe oficial del ticket. ¿Aprobar?')"><i class="bi bi-check2-circle"></i> Aprobar y pasar a limpio</button>{% endif %}
           {% if puede_aprobar and borrador.en_revision %}<a class="btn btn-outline-danger btn-sm" href="#motivo-devolver"><i class="bi bi-arrow-return-left"></i> Devolver con observaciones</a>{% endif %}
@@ -149,6 +158,12 @@
     {% include "tickets/_campo.html" with campo=form.garantia %}
   </fieldset>
   {% if not borrador.aprobado and en_informe and not bloqueado %}
+  {% if puede_enviar and borrador.listo_para_revisar %}
+  <div class="card-body border-top">
+    <label class="form-label small fw-semibold" for="motivo-autor">Para devolverlo a {{ borrador.listo_por.get_full_name|default:"quien lo redactó" }}: qué hay que corregir</label>
+    <textarea class="form-control form-control-sm" id="motivo-autor" name="motivo_autor" rows="2" placeholder="Ej.: falta la conclusión del punto 2 y la foto del rack"></textarea>
+  </div>
+  {% endif %}
   {% if puede_aprobar and borrador.en_revision %}
   <div class="card-body border-top">
     <label class="form-label small fw-semibold" for="motivo-devolver">Para devolverlo: qué hay que corregir</label>
@@ -160,6 +175,8 @@
     <div class="d-flex flex-wrap gap-2">
       <button class="btn btn-outline-primary" name="accion" value="guardar"><i class="bi bi-save"></i> Guardar cambios</button>
       {% if puede_aprobar and borrador.en_revision %}<button class="btn btn-outline-danger" name="accion" value="devolver" formnovalidate><i class="bi bi-arrow-return-left"></i> Devolver a coordinación</button>{% endif %}
+      {% if puede_enviar and borrador.listo_para_revisar %}<button class="btn btn-outline-danger" name="accion" value="devolver_autor" formnovalidate><i class="bi bi-arrow-return-left"></i> Devolver a quien lo redactó</button>{% endif %}
+      {% if puede_pasar_revision and not borrador.listo_para_revisar %}<button class="btn btn-accent" name="accion" value="listo" onclick="return confirm('Se guarda y se le avisa al Coordinador TIC para que lo revise y lo envíe a dirección. ¿Pasar a revisión?')"><i class="bi bi-send-check"></i> Pasar a revisión del Coordinador TIC</button>{% endif %}
       {% if puede_enviar %}<button class="btn btn-accent" name="accion" value="enviar" onclick="return confirm('Se envía a dirección para su revisión y aprobación; mientras tanto no se puede corregir. ¿Enviar?')"><i class="bi bi-send"></i> Enviar a dirección</button>{% endif %}
       {% if puede_aprobar %}<button class="btn btn-accent" name="accion" value="aprobar" onclick="return confirm('Se genera el PDF definitivo y queda como informe oficial del ticket. ¿Aprobar?')"><i class="bi bi-check2-circle"></i> Aprobar y pasar a limpio</button>{% endif %}
     </div>

@@ -712,11 +712,40 @@ def enviar_a_direccion(borrador, usuario, *, notificar=True):
     from .models import Seguimiento
 
     borrador.estado = InformeBorrador.Estado.REVISION
-    borrador.save(update_fields=["estado", "actualizado"])
+    borrador.listo_en = None
+    borrador.save(update_fields=["estado", "listo_en", "actualizado"])
     Seguimiento.objects.create(ticket=borrador.ticket, autor=usuario, tipo=Seguimiento.Tipo.NOTA_INTERNA, interno=True,
                                mensaje="Envió el informe técnico a dirección para su revisión y aprobación.")
     if notificar:
         notificaciones.informe_para_aprobar(borrador, usuario)
+
+
+def pasar_a_revision(borrador, usuario, *, notificar=True):
+    """Quien redacta el informe (el encargado de los informes) lo deja listo para que el Coordinador TIC lo revise."""
+    from . import notificaciones
+    from .models import Seguimiento
+
+    borrador.listo_en = timezone.now()
+    borrador.listo_por = usuario
+    borrador.save(update_fields=["listo_en", "listo_por", "actualizado"])
+    Seguimiento.objects.create(ticket=borrador.ticket, autor=usuario, tipo=Seguimiento.Tipo.NOTA_INTERNA, interno=True,
+                               mensaje="Terminó el informe técnico y lo pasó a revisión del Coordinador TIC.")
+    if notificar:
+        notificaciones.informe_para_revisar(borrador, usuario)
+
+
+def devolver_al_autor(borrador, usuario, motivo, *, notificar=True):
+    """El Coordinador TIC devuelve el informe a quien lo redactó con lo que hay que corregir."""
+    from . import notificaciones
+    from .models import Seguimiento
+
+    autor = borrador.listo_por or borrador.creado_por
+    borrador.listo_en = None
+    borrador.save(update_fields=["listo_en", "actualizado"])
+    Seguimiento.objects.create(ticket=borrador.ticket, autor=usuario, tipo=Seguimiento.Tipo.NOTA_INTERNA, interno=True,
+                               mensaje=f"Devolvió el informe técnico a quien lo redactó para corregir: {motivo}")
+    if notificar and autor:
+        notificaciones.informe_devuelto_al_autor(borrador, usuario, autor, motivo)
 
 
 def devolver(borrador, usuario, motivo, *, notificar=True):
@@ -735,6 +764,7 @@ def devolver(borrador, usuario, motivo, *, notificar=True):
 def aprobar(borrador, usuario):
     """Pasa a limpio: PDF definitivo guardado y el borrador queda aprobado."""
     borrador.estado = InformeBorrador.Estado.APROBADO
+    borrador.listo_en = None
     borrador.aprobado_por = usuario
     borrador.aprobado_en = timezone.now()
     nombre, contenido = pdf(borrador, definitivo=True)
