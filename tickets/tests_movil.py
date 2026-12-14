@@ -2,6 +2,7 @@ from datetime import time, timedelta
 from unittest.mock import patch
 from uuid import uuid4
 
+from django.core.files.base import ContentFile
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client
 from django.urls import reverse
@@ -13,7 +14,7 @@ from inventario import servicios
 from inventario.models import Activo, Lugar, MovimientoActivo
 from inventario.tests import BaseInventario
 
-from .models import ActaSoporte, InformeBorrador
+from .models import ActaSoporte, Adjunto, InformeBorrador
 from .tests import ActaBase, BaseTickets, E
 
 
@@ -148,6 +149,36 @@ class InventarioMovilTests(BaseInventario):
 
 
 class InformeMovilTests(ActaBase):
+    def test_entrega_movil_adjunta_pdf_aprobado_y_no_repite_notificacion(self):
+        self.ticket.estado = E.INFORME
+        self.ticket.save(update_fields=["estado"])
+        informe = InformeBorrador.objects.create(
+            ticket=self.ticket, destinatario="Empresa de prueba", asunto="Visita técnica",
+            introduccion="Revisión.", actividades="Se revisó una cámara.", conclusiones="Quedó operativa.",
+            estado=InformeBorrador.Estado.APROBADO,
+        )
+        informe.archivo.save("aprobado.pdf", ContentFile(b"%PDF-1.4"))
+        url = reverse("movil_informe", args=[self.ticket.radicado])
+        self.client.force_login(self.agente)
+        consulta = self.client.get(url).json()
+        self.assertTrue(consulta["puede_entregar_cliente"])
+        payload = {"accion": "entregar_cliente", "version": consulta["version"], "motivo": "Informe de la visita."}
+        self.assertEqual(self.client.post(url, {**payload, "version": "anterior"}, content_type="application/json").status_code, 409)
+        self.assertFalse(Adjunto.objects.filter(ticket=self.ticket, es_informe=True).exists())
+        with patch("tickets.notificaciones.actualizacion_para_cliente") as notificar:
+            with self.captureOnCommitCallbacks(execute=True):
+                entrega = self.client.post(url, payload, content_type="application/json")
+                repetida = self.client.post(url, payload, content_type="application/json")
+            self.assertEqual(entrega.status_code, 200, entrega.content)
+            self.assertTrue(entrega.json()["entregado_cliente"])
+            self.assertEqual(repetida.status_code, 409)
+            notificar.assert_called_once()
+        adjunto = Adjunto.objects.get(ticket=self.ticket, es_informe=True)
+        with adjunto.archivo.open("rb") as documento:
+            self.assertEqual(documento.read(), b"%PDF-1.4")
+        self.ticket.refresh_from_db()
+        self.assertEqual(self.ticket.estado, E.VISITA_EJECUTADA)
+
     def test_direccion_devuelve_y_aprueba_la_version_en_revision(self):
         self.ticket.estado = E.INFORME
         self.ticket.save(update_fields=["estado"])

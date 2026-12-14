@@ -1657,6 +1657,22 @@ def _puede_entregar_informe(usuario, ticket):
     return usuario.es_supervisor or _puede_diligenciar_acta(usuario, ticket)
 
 
+def _adjuntar_informe_aprobado(ticket, seguimiento, aprobado, usuario):
+    with aprobado.archivo.open("rb") as archivo:
+        return Adjunto.objects.create(
+            ticket=ticket, seguimiento=seguimiento,
+            archivo=ContentFile(archivo.read(), name=os.path.basename(aprobado.archivo.name)),
+            nombre_original=f"{'Informe_de_entrega' if aprobado.es_entrega else 'Informe_tecnico'}_{ticket.radicado}.pdf",
+            tamano=aprobado.archivo.size, subido_por=usuario, es_informe=True,
+        )
+
+
+def _confirmar_entrega_informe_cliente(ticket, usuario):
+    return ticket.cambiar_estado(
+        E.VISITA_EJECUTADA, usuario,
+        "Le entregamos el informe técnico. Por favor confírmenos si quedó conforme o si necesita algo más.")
+
+
 @login_required
 @personal_requerido
 @require_POST
@@ -1695,6 +1711,10 @@ def entregar_informe(request, radicado):
         messages.error(request, f"El informe debe ser PDF, Word o imagen de máximo {settings.ADJUNTO_MAX_MB} MB.")
         return redirect(ticket)
     with transaction.atomic():
+        ticket = Ticket.objects.select_for_update().get(pk=ticket.pk)
+        if ticket.estado != E.INFORME or not _puede_entregar_informe(request.user, ticket):
+            messages.error(request, "El estado o la asignación del ticket cambió antes de entregar el informe.")
+            return redirect(ticket)
         seg = Seguimiento.objects.create(ticket=ticket, autor=request.user, tipo=Seguimiento.Tipo.COMENTARIO,
                                          mensaje="Informe técnico" + (f": {nota}" if nota else " entregado."))
         if urgente:
@@ -1705,10 +1725,7 @@ def entregar_informe(request, radicado):
             Adjunto.objects.create(ticket=ticket, seguimiento=seg, archivo=a, nombre_original=a.name[:255], tamano=a.size,
                                    subido_por=request.user, es_informe=True)
         if aprobado:  # el informe que coordinación pasó a limpio
-            with aprobado.archivo.open("rb") as f:
-                Adjunto.objects.create(ticket=ticket, seguimiento=seg, archivo=ContentFile(f.read(), name=os.path.basename(aprobado.archivo.name)),
-                                       nombre_original=f"{'Informe_de_entrega' if aprobado.es_entrega else 'Informe_tecnico'}_{ticket.radicado}.pdf", tamano=aprobado.archivo.size,
-                                       subido_por=request.user, es_informe=True)
+            _adjuntar_informe_aprobado(ticket, seg, aprobado, request.user)
         if destino == "comercial":
             from comercial import servicios as com
             if borrador and borrador.filas_requeridas():
@@ -1731,9 +1748,7 @@ def entregar_informe(request, radicado):
                                   servicios=servicios_txt, materiales=materiales_txt)
             messages.success(request, f"Informe entregado: {ticket.radicado} pasó al área Administrativa para la propuesta.")
         else:
-            seg_estado = ticket.cambiar_estado(
-                E.VISITA_EJECUTADA, request.user,
-                "Le entregamos el informe técnico. Por favor confírmenos si quedó conforme o si necesita algo más.")
+            seg_estado = _confirmar_entrega_informe_cliente(ticket, request.user)
             notificaciones.actualizacion_para_cliente(ticket, seg_estado)
             messages.success(request, "Informe entregado: el cliente lo ve al consultar su solicitud.")
     return redirect(ticket)

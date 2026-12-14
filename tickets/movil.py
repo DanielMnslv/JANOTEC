@@ -17,7 +17,10 @@ from . import informe as informes, notificaciones
 from .forms import InformeBorradorForm
 from .models import ActaSoporte, InformeBorrador, Seguimiento, Ticket
 from .permisos import tickets_visibles
-from .views import _informe_abierto, _puede_diligenciar_acta, _puede_entregar_informe, _version_visita
+from .views import (
+    _adjuntar_informe_aprobado, _confirmar_entrega_informe_cliente, _informe_abierto,
+    _puede_diligenciar_acta, _puede_entregar_informe, _version_visita,
+)
 
 
 @never_cache
@@ -95,6 +98,9 @@ def _datos_informe(ticket, borrador, usuario):
         "editable": editable,
         "puede_enviar_revision": editable and usuario.es_supervisor and not usuario.es_direccion,
         "puede_decidir_revision": bool(usuario.es_direccion and borrador and borrador.en_revision),
+        "puede_entregar_cliente": bool(ticket.estado == Ticket.Estado.INFORME and borrador
+                                       and borrador.aprobado and borrador.archivo
+                                       and _puede_entregar_informe(usuario, ticket)),
         "campos": campos,
     }
 
@@ -118,10 +124,11 @@ def informe(request, radicado):
         if not isinstance(datos, dict):
             raise ValueError
         accion = datos.get("accion", "guardar")
-        if accion not in ("guardar", "enviar_revision", "aprobar", "devolver"):
+        if accion not in ("guardar", "enviar_revision", "aprobar", "devolver", "entregar_cliente"):
             raise ValueError
         es_decision = accion in ("aprobar", "devolver")
-        campos = datos.get("campos", {} if es_decision else None)
+        entrega = accion == "entregar_cliente"
+        campos = datos.get("campos", {} if es_decision or entrega else None)
         motivo = datos.get("motivo", "")
         if not isinstance(campos, dict) or any(not isinstance(valor, str) for valor in campos.values()) or not isinstance(motivo, str):
             raise ValueError
@@ -134,6 +141,8 @@ def informe(request, radicado):
         return JsonResponse({"error": "Solo coordinación puede enviar el informe a revisión."}, status=403)
     with transaction.atomic():
         ticket = Ticket.objects.select_for_update().get(pk=ticket.pk)
+        if entrega:
+            return _entregar_informe_cliente(request.user, ticket, datos.get("version"), motivo.strip())
         if not _informe_abierto(ticket) or not _puede_entregar_informe(request.user, ticket):
             return JsonResponse({"error": "Cambió el estado o la asignación del informe."}, status=409)
         borrador = ticket.informes_borrador.select_for_update().first()
@@ -190,3 +199,28 @@ def _decidir_revision(usuario, ticket, borrador, actual, accion, version, motivo
                                    mensaje="Aprobó el informe técnico y lo pasó a limpio: ya se puede entregar.")
         transaction.on_commit(lambda: notificaciones.informe_revisado(borrador, usuario, aprobado=True), robust=True)
     return JsonResponse(_datos_informe(ticket, borrador, usuario))
+
+
+def _entregar_informe_cliente(usuario, ticket, version, nota):
+    if not _puede_entregar_informe(usuario, ticket):
+        return JsonResponse({"error": "La cuenta no puede entregar este informe."}, status=403)
+    if ticket.estado != Ticket.Estado.INFORME:
+        return JsonResponse({"error": "El ticket ya no está en elaboración de informe. Actualiza el ticket para comprobar su entrega."},
+                            status=409)
+    borrador = ticket.informes_borrador.select_for_update().first()
+    actual = _datos_informe(ticket, borrador, usuario)
+    if not actual["puede_entregar_cliente"] or actual["version"] != version:
+        return JsonResponse({"error": "El PDF aprobado cambió o no está disponible. Actualiza el ticket y revisa el informe."},
+                            status=409)
+    if len(nota) > 1000:
+        return JsonResponse({"error": "La nota de entrega debe tener hasta 1000 caracteres."}, status=422)
+    seguimiento = Seguimiento.objects.create(
+        ticket=ticket, autor=usuario, tipo=Seguimiento.Tipo.COMENTARIO,
+        mensaje=f"Informe técnico: {nota}" if nota else "Informe técnico entregado.",
+    )
+    _adjuntar_informe_aprobado(ticket, seguimiento, borrador, usuario)
+    estado = _confirmar_entrega_informe_cliente(ticket, usuario)
+    transaction.on_commit(lambda: notificaciones.actualizacion_para_cliente(ticket, estado), robust=True)
+    actual.update({"puede_entregar_cliente": False, "entregado_cliente": True,
+                   "estado_ticket": ticket.get_estado_display()})
+    return JsonResponse(actual)
