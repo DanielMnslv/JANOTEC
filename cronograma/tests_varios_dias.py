@@ -146,3 +146,30 @@ class ContactoUnaVezTests(BaseCronograma):
         r = self.client.get(reverse("cronograma:semana"), follow=True)
         self.assertContains(r, "+ Pedro Martínez · SST", count=1)
         self.assertContains(r, 'data-email="p.martinez@seguridadjano.com ; sst@janotec.app"')
+
+
+class ViaticosSstTodoElDiaTests(BaseCronograma):
+    """14/12/2026: si SST acompaña todo el día (o dos días), la actividad lleva viáticos SST; y la solicitud de una
+    visita de varios días le dice a financiera cuántos días son."""
+
+    def test_sst_dia_completo_exige_viaticos_sst(self):
+        r = self.programar(proximo(1), sst="on", sst_persona="Pedro", sst_trabajo="alturas", sst_duracion="día completo")
+        self.assertContains(r, "Viáticos SST / SGI")
+        self.assertFalse(Actividad.objects.exists())
+        self.programar(proximo(1), sst="on", sst_persona="Pedro", sst_trabajo="alturas", sst_duracion="día completo",
+                       via_sst="on", via_alimentacion="on")
+        self.assertTrue(Actividad.objects.get().solicitud_viaticos.para_sst)
+
+    def test_medio_dia_no_exige(self):
+        self.programar(proximo(1), sst="on", sst_persona="Pedro", sst_trabajo="alturas", sst_duracion="medio día")
+        self.assertTrue(Actividad.objects.exists())
+
+    def test_financiera_ve_los_dias_de_la_visita(self):
+        from django.core import mail
+
+        lunes = proximo(0)
+        mail.outbox.clear()
+        self.programar(lunes, fecha_hasta=(lunes + timedelta(days=1)).isoformat(), via_tecnicos="on", via_alimentacion="on")
+        s = Actividad.objects.get().solicitud_viaticos
+        self.assertIn("(2 días)", s.dias_texto)
+        self.assertTrue(any("(2 días)" in m.body for m in mail.outbox if "viáticos" in m.subject.lower()))

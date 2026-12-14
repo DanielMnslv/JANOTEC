@@ -118,6 +118,10 @@ class ActividadForm(BootstrapMixin, forms.ModelForm):
             datos["vehiculo_hora_salida"] = None
         if not datos.get("sst_duracion"):
             datos["sst_duracion"] = "medio día"
+        # 14/12/2026: si SST (Pedro) acompaña todo el día o más, también lleva viáticos
+        if datos.get("sst") and datos.get("sst_duracion") != "medio día" and not datos.get("via_sst"):
+            self.add_error("via_sst", "SST acompaña " + datos["sst_duracion"] + ": marque «Viáticos SST / SGI» "
+                                      "(con alimentación u otro concepto) para el personal SST.")
         if (datos.get("via_sst") or datos.get("via_tecnicos")) and not any(
                 datos.get(f"via_{c}") for c in ("alimentacion", "transporte", "gasolina", "otros")):
             self.add_error(None, "Viáticos: marque al menos un concepto (alimentación, transporte, gasolina u otros).")

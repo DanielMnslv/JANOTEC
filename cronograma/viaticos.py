@@ -42,7 +42,7 @@ def avisar(solicitud, motivo="nueva"):
     radicado = solicitud.ticket.radicado if solicitud.ticket_id else ""
     asunto = f"{titulos[motivo]} · {solicitud.numero}" + (f" · {radicado}" if radicado else "") + f" · {solicitud.destino}"
     cuerpo = "\n".join([
-        f"{titulos[motivo]} para el desplazamiento del {solicitud.fecha:%d/%m/%Y}.", "",
+        f"{titulos[motivo]} para el desplazamiento {solicitud.dias_texto}.", "",
         f"Cliente y sede: {solicitud.destino}",
         *([f"Ticket: {radicado}"] if radicado else []),
         f"Para: {solicitud.para_texto}",

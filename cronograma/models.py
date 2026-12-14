@@ -632,6 +632,14 @@ class SolicitudViaticos(models.Model):
     def numero(self):
         return f"VI-{self.pk:05d}" if self.pk else "VI-nueva"
 
+    @property
+    def dias_texto(self):
+        """«del 14/12/2026» o, si la visita dura varios días, «del 14/12/2026 al 15/12/2026 (2 días)» (14/12/2026)."""
+        a = self.actividad
+        if a is not None and a.varios_dias and a.fecha == self.fecha:
+            return f"del {a.fecha:%d/%m/%Y} al {a.ultimo_dia:%d/%m/%Y} ({a.total_dias} días)"
+        return f"del {self.fecha:%d/%m/%Y}"
+
     def get_absolute_url(self):
         from django.urls import reverse
 

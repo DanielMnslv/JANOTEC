@@ -350,6 +350,16 @@
     llenar(v, 'Programar ' + v.radicado);
   }
   function sst() { document.getElementById('bloque-sst').hidden = !campo('sst').checked; }
+  // 14/12/2026: SST todo el día (o más) lleva viáticos: se marcan solos «Viáticos SST / SGI» y alimentación
+  function viaticosSst() {
+    if (campo('sst').checked && campo('sst_duracion').value !== 'medio día' && !campo('via_sst').checked) {
+      campo('via_sst').checked = true;
+      if (!['alimentacion', 'transporte', 'gasolina', 'otros'].some(function (c) { return campo('via_' + c).checked; })) campo('via_alimentacion').checked = true;
+      viaticos();
+    }
+  }
+  campo('sst').addEventListener('change', viaticosSst);
+  campo('sst_duracion').addEventListener('change', viaticosSst);
   function vehiculo() {
     const si = campo('vehiculo').checked;
     document.getElementById('bloque-vehiculo').hidden = !si;
