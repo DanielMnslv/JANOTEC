@@ -398,7 +398,9 @@
     b.addEventListener('click', function () {
       const caja = campo('notificar_a');
       const lista = caja.value.split(/[;,]/).map(function (x) { return x.trim(); }).filter(Boolean);
-      if (!lista.includes(b.dataset.email)) lista.push(b.dataset.email);
+      b.dataset.email.split(/[;,]/).map(function (x) { return x.trim(); }).filter(Boolean).forEach(function (c) {
+        if (!lista.some(function (x) { return x.toLowerCase() === c.toLowerCase(); })) lista.push(c);
+      });
       caja.value = lista.join(' ; ');
     });
   });

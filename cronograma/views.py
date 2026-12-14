@@ -42,6 +42,17 @@ def _url_semana(dia):
 
 
 # --- Paso 3: cronograma semanal -------------------------------------------------------
+def _contactos_por_persona():
+    """Botones «+ contacto» de «Notificar a»: uno por persona aunque tenga varios correos en el Directorio
+    (14/12/2026: Pedro Martínez salía dos veces, con p.martinez@ y sst@janotec.app); el botón agrega todos."""
+    personas = {}
+    for c in Contacto.objects.filter(activo=True).exclude(email="").exclude(tipo=Contacto.Tipo.VEHICULOS).order_by("nombre", "pk"):
+        p = personas.setdefault(c.nombre.strip().lower(), {"nombre": c.nombre, "correos": []})
+        if c.email.lower() not in [x.lower() for x in p["correos"]]:
+            p["correos"].append(c.email)
+    return [{"nombre": p["nombre"], "email": " ; ".join(p["correos"])} for p in personas.values()]
+
+
 @login_required
 @personal_requerido
 def semana(request):
@@ -62,7 +73,7 @@ def semana(request):
             for i, (f, lista) in enumerate(por_dia.items()) if i < 6 or lista]
     contexto = {"lunes": lunes, "domingo": domingo, "dias": dias, "editable": editable, "pestana": "cronograma",
                 "vista": "tablero" if request.GET.get("vista") == "tablero" else "tabla",  # la tabla por defecto: se ve toda la información
-                "contactos_dir": Contacto.objects.filter(activo=True).exclude(email="").exclude(tipo=Contacto.Tipo.VEHICULOS),
+                "contactos_dir": _contactos_por_persona(),
                 "todas": [a for d in dias for a in d["actividades"]],
                 "anterior": lunes - timedelta(days=7), "siguiente": lunes + timedelta(days=7),
                 "total": len(unicas),
@@ -265,11 +276,22 @@ def _puede_ver_documentos(usuario, tecnico):
     return usuario.es_supervisor or usuario.pk == tecnico.pk
 
 
+def _lleva_documentos(vista):
+    """El personal JANOTEC y el de SST/SIG (11/12/2026: este solo para los suyos; lo revisa ``_puede_ver_documentos``)."""
+    @wraps(vista)
+    def envoltura(request, *args, **kwargs):
+        if not (request.user.es_personal or request.user.es_sst):
+            raise PermissionDenied
+        return vista(request, *args, **kwargs)
+
+    return envoltura
+
+
 @login_required
 @supervisor_requerido
 def documentos(request):
-    """Estado de los documentos de cada técnico (lo que se adjunta a las autorizaciones)."""
-    tecnicos = tecnicos_queryset().prefetch_related(
+    """Estado de los documentos de cada técnico y del personal SST/SIG (lo que se adjunta a las autorizaciones)."""
+    tecnicos = Usuario.con_documentos().order_by("first_name", "username").prefetch_related(
         Prefetch("documentos", queryset=DocumentoPersonal.objects.filter(actual=True), to_attr="docs_actuales"))
     filas = []
     for t in tecnicos:
@@ -279,7 +301,7 @@ def documentos(request):
 
 
 @login_required
-@personal_requerido
+@_lleva_documentos
 def documentos_tecnico(request, pk=None):
     """Subir o actualizar los documentos de un técnico (el coordinador o el mismo técnico)."""
     tecnico = get_object_or_404(Usuario, pk=pk) if pk else request.user
@@ -307,7 +329,7 @@ def documentos_tecnico(request, pk=None):
 
 
 @login_required
-@personal_requerido
+@_lleva_documentos
 def documento_descargar(request, pk):
     doc = get_object_or_404(DocumentoPersonal.objects.select_related("usuario"), pk=pk)
     if not _puede_ver_documentos(request.user, doc.usuario):
@@ -316,6 +338,25 @@ def documento_descargar(request, pk):
         return FileResponse(doc.archivo.open("rb"), as_attachment=False, filename=doc.nombre_original)
     except FileNotFoundError:
         raise Http404("El archivo ya no está disponible.")
+
+
+@login_required
+def acompanamientos_sst(request):
+    """Las visitas que llevan acompañamiento SST (HSE), de hoy en adelante: lo que SST/SIG tiene que cubrir.
+
+    Solo consulta: la programación y la solicitud HSE las hace coordinación desde el cronograma (11/12/2026)."""
+    if not request.user.ve_acompanamientos_sst:
+        raise PermissionDenied
+    hoy = timezone.localdate()
+    actividades = (Actividad.objects.filter(Actividad.q_desde(hoy), sst=True)
+                   .prefetch_related("encargados").order_by("fecha", "hora_inicio"))
+    filas = [{"a": a, "cuando": servicios.cuando(a), "tecnicos": a.tecnicos(), "acompanante": a.acompanante_sst()}
+             for a in actividades]
+    if request.user.es_sst and request.GET.get("todas") != "1":
+        # Primero lo suyo: las que lo piden a él o que aún no tienen persona HSE
+        filas = [f for f in filas if f["acompanante"] == request.user or not f["a"].sst_persona.strip()]
+    return render(request, "cronograma/acompanamientos_sst.html",
+                  {"filas": filas, "todas": request.GET.get("todas") == "1"})
 
 
 # --- Lo semanal: insumos, indicadores y correos -----------------------------------------

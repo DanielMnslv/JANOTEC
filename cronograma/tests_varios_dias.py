@@ -132,3 +132,17 @@ class QuienApruebaElIngresoTests(BaseCronograma):
         self.assertIn("otro@cliente.co", correo.cc)
         a.refresh_from_db()
         self.assertTrue(a.notificar_a.startswith("fcurrea@grupodellano.com"))
+
+
+class ContactoUnaVezTests(BaseCronograma):
+    def test_persona_con_dos_correos_sale_una_vez(self):
+        from django.urls import reverse
+
+        from .models import Contacto
+
+        Contacto.objects.create(nombre="Pedro Martínez · SST", email="p.martinez@seguridadjano.com", tipo=Contacto.Tipo.SST)
+        Contacto.objects.create(nombre="Pedro Martínez · SST", email="sst@janotec.app", tipo=Contacto.Tipo.SST)
+        self.client.force_login(self.coord)
+        r = self.client.get(reverse("cronograma:semana"), follow=True)
+        self.assertContains(r, "+ Pedro Martínez · SST", count=1)
+        self.assertContains(r, 'data-email="p.martinez@seguridadjano.com ; sst@janotec.app"')
