@@ -11,7 +11,7 @@ from inventario import servicios
 from inventario.models import Activo, Lugar, MovimientoActivo
 from inventario.tests import BaseInventario
 
-from .models import ActaSoporte
+from .models import ActaSoporte, InformeBorrador
 from .tests import ActaBase, BaseTickets, E
 
 
@@ -143,3 +143,41 @@ class InventarioMovilTests(BaseInventario):
         self.assertEqual(enviar("25").json(), respuesta.json())
         self.assertEqual(servicios.disponible_en(self.cable, Lugar.TECNICO, self.agente), 15)
         self.assertEqual(self.camara.movimientos.filter(tipo=MovimientoActivo.Tipo.INSTALACION).count(), 1)
+
+
+class InformeMovilTests(ActaBase):
+    def test_guardado_repetible_y_proteccion_de_cambios_en_la_web(self):
+        self.client.force_login(self.agente)
+        self.client.post(reverse("acta_nueva", args=[self.ticket.radicado]), self.datos_acta())
+        self.ticket.estado = E.INFORME
+        self.ticket.save(update_fields=["estado"])
+        agenda = self.client.get(reverse("movil_visitas")).json()
+        visita = next(v for v in agenda["visitas"] if v["radicado"] == self.ticket.radicado)
+        informe = visita["informe"]
+        self.assertTrue(informe["editable"])
+        payload = {
+            "version": informe["version"],
+            "campos": {
+                "destinatario": "Empresa de prueba", "asunto": "Visita técnica", "introduccion": "Revisión.",
+                "actividades": "Se revisó una cámara.", "conclusiones": "Quedó operativa.",
+            },
+        }
+        url = informe["ruta"]
+        first = self.client.post(url, payload, content_type="application/json")
+        self.assertEqual(first.status_code, 200, first.content)
+        self.assertEqual(self.client.post(url, payload, content_type="application/json").status_code, 200)
+        borrador = InformeBorrador.objects.get(ticket=self.ticket)
+
+        borrador.conclusiones = "Actualizado desde la web."
+        borrador.save()
+        self.assertEqual(self.client.post(url, payload, content_type="application/json").status_code, 409)
+        borrador.refresh_from_db()
+        self.assertEqual(borrador.conclusiones, "Actualizado desde la web.")
+
+        borrador.estado = InformeBorrador.Estado.REVISION
+        borrador.save()
+        self.assertFalse(self.client.get(url).json()["editable"])
+        self.assertEqual(self.client.post(url, payload, content_type="application/json").status_code, 409)
+
+        self.client.force_login(self.agente2)
+        self.assertEqual(self.client.get(url).status_code, 404)

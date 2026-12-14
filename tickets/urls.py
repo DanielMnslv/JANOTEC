@@ -11,6 +11,7 @@ from . import calificacion, centro, clientes, consulta, ensenar_redaccion, movil
 
 urlpatterns = [
     path("api/tecnicos/v1/visitas/", movil.visitas, name="movil_visitas"),
+    path("api/tecnicos/v1/informes/<str:radicado>/", movil.informe, name="movil_informe"),
     path("", views.inicio, name="inicio"),
     path("mi-dia/", views.mi_dia, name="mi_dia"),
     path("area/<slug:clave>/", views.area, name="area"),

@@ -1,17 +1,23 @@
 from datetime import timedelta
+import json
 
+from django.db import transaction
 from django.http import JsonResponse
 from django.db.models import Q
+from django.shortcuts import get_object_or_404
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
-from django.views.decorators.http import require_GET
+from django.views.decorators.http import require_GET, require_http_methods
 
 from cronograma.models import Actividad
 from inventario.servicios import en_poder_de
 
-from .models import ActaSoporte, Ticket
+from . import informe as informes
+from .forms import InformeBorradorForm
+from .models import ActaSoporte, InformeBorrador, Ticket
 from .permisos import tickets_visibles
-from .views import _puede_diligenciar_acta, _version_visita
+from .views import _informe_abierto, _puede_diligenciar_acta, _puede_entregar_informe, _version_visita
 
 
 @never_cache
@@ -65,5 +71,78 @@ def visitas(request):
             "ciudad": (ticket.sede.ciudad if ticket.sede else "") or ticket.empresa.ciudad,
             "recibio": ticket.contacto_nombre,
             "version_acta": _version_visita(ticket) if _puede_diligenciar_acta(request.user, ticket) else "",
+            "informe": (_datos_informe(ticket, informes.vigente(ticket))
+                        if _informe_abierto(ticket) and _puede_entregar_informe(request.user, ticket) else None),
         } for ticket in tickets],
     })
+
+
+def _datos_informe(ticket, borrador):
+    if borrador:
+        campos = {nombre: getattr(borrador, nombre) for nombre in InformeBorradorForm.Meta.fields}
+        version = f"{borrador.pk}:{borrador.actualizado.isoformat()}"
+        estado = borrador.get_estado_display()
+        editable = borrador.estado == InformeBorrador.Estado.BORRADOR
+    else:
+        campos = {"destinatario": ticket.empresa.razon_social, "asunto": ticket.asunto}
+        version = f"nuevo:{ticket.actualizado.isoformat()}"
+        estado = "Por elaborar"
+        editable = True
+    return {
+        "ruta": reverse("movil_informe", args=[ticket.radicado]),
+        "version": version,
+        "estado": estado,
+        "editable": editable,
+        "campos": campos,
+    }
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+def informe(request, radicado):
+    if not request.user.is_authenticated:
+        return JsonResponse({"error": "Inicia sesión para consultar el informe."}, status=401)
+    if not request.user.es_personal:
+        return JsonResponse({"error": "Esta cuenta no tiene acceso al área técnica."}, status=403)
+    ticket = get_object_or_404(tickets_visibles(request.user), radicado=radicado)
+    if not _puede_entregar_informe(request.user, ticket):
+        return JsonResponse({"error": "La cuenta no puede trabajar este informe."}, status=403)
+    if request.method == "GET":
+        if not _informe_abierto(ticket):
+            return JsonResponse({"error": "El ticket no está en elaboración de informe."}, status=409)
+        return JsonResponse(_datos_informe(ticket, informes.vigente(ticket)))
+    try:
+        datos = json.loads(request.body)
+        if not isinstance(datos, dict) or not isinstance(datos.get("campos"), dict):
+            raise ValueError
+        campos = datos["campos"]
+        if any(not isinstance(valor, str) for valor in campos.values()):
+            raise ValueError
+    except (ValueError, UnicodeError):
+        return JsonResponse({"error": "El formato del informe no es válido."}, status=400)
+    with transaction.atomic():
+        ticket = Ticket.objects.select_for_update().get(pk=ticket.pk)
+        if not _informe_abierto(ticket) or not _puede_entregar_informe(request.user, ticket):
+            return JsonResponse({"error": "Cambió el estado o la asignación del informe."}, status=409)
+        borrador = ticket.informes_borrador.select_for_update().first()
+        actual = _datos_informe(ticket, borrador)
+        if not actual["editable"]:
+            return JsonResponse({"error": "El informe está aprobado o en revisión."}, status=409)
+        form = InformeBorradorForm(campos, instance=borrador)
+        if not form.is_valid():
+            return JsonResponse({"error": "Revisa los campos del informe.", "campos": form.errors}, status=422)
+        if datos.get("version") != actual["version"]:
+            if borrador and form.cleaned_data == actual["campos"]:
+                return JsonResponse(actual)
+            return JsonResponse({"error": "El borrador cambió en JANOTEC. Revisa la versión del servidor antes de reemplazarla."},
+                                status=409)
+        if borrador is None:
+            tipo = informes.tipo_sugerido(ticket)
+            if tipo != InformeBorrador.Tipo.ESTUDIO and not ticket.actas.exists():
+                return JsonResponse({"error": "Registra primero el acta de la visita."}, status=409)
+            borrador = informes.generar(ticket, request.user, tipo=tipo)
+            form.instance = borrador
+            for nombre, valor in form.cleaned_data.items():
+                setattr(borrador, nombre, valor)
+        borrador = form.save()
+        return JsonResponse(_datos_informe(ticket, borrador))
