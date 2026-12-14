@@ -96,7 +96,7 @@ def semana(request):
                               restricciones=t.resumen_no_disponible + (f" · {t.restricciones}" if t.restricciones else ""))
                    for t in programables}
         campos = ["fecha", "fecha_hasta", "hora_inicio", "hora_fin", "cliente", "sede", "actividad", "tipo", "linea", "insumos",
-                  "notificar_a", "trabajo_alturas", "sst", "sst_persona", "sst_trabajo", "sst_duracion", "vehiculo"]
+                  "notificar_a", "trabajo_alturas", "horario_confirmado", "sst", "sst_persona", "sst_trabajo", "sst_duracion", "vehiculo"]
         actividades_json = {}
         for a in unicas:
             datos = {c: getattr(a, c) for c in campos}
@@ -898,3 +898,26 @@ def horas_extras_foto(request, pk, cual):
         return FileResponse(archivo.open("rb"), as_attachment=False)
     except FileNotFoundError:
         raise Http404("La foto ya no está disponible.")
+
+
+@login_required
+@supervisor_requerido
+def respuesta_cliente(request, pk):
+    """Registrar la respuesta que el cliente dio por fuera del botón (14/12/2026): p. ej. Fernando Currea aprobó
+    respondiendo el correo. Queda como si hubiera oprimido el botón (estado del ticket, aviso a coordinación y, si
+    aún no había salido, la solicitud SST), con constancia de quién la registró y cómo respondió el cliente."""
+    actividad = get_object_or_404(Actividad, pk=pk)
+    if request.method == "POST":
+        aceptada = request.POST.get("respuesta") == "aceptada"
+        medio = request.POST.get("medio", "correo")[:40]
+        nombre = request.POST.get("nombre", "").strip()[:120]
+        motivo = request.POST.get("motivo", "").strip()[:300]
+        servicios.responder_autorizacion(actividad, aceptada, motivo=motivo, correo=request.POST.get("correo", ""),
+                                         nombre=f"{nombre or 'el cliente'} (por {medio}; registró "
+                                                f"{request.user.get_full_name() or request.user.username})")
+        if aceptada and actividad.sst and not Actividad.objects.get(pk=pk).sst_enviada:
+            servicios.avisar_sst(actividad)
+        messages.success(request, f"Quedó registrado: el cliente {'aceptó' if aceptada else 'rechazó'} la visita del "
+                                  f"{actividad.fecha:%d/%m} ({actividad.cliente}).")
+        return _volver(actividad)
+    return render(request, "cronograma/respuesta_cliente.html", {"a": actividad, "lunes": Actividad.lunes_de(actividad.fecha)})

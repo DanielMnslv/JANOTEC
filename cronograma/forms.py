@@ -30,7 +30,7 @@ class ActividadForm(BootstrapMixin, forms.ModelForm):
     class Meta:
         model = Actividad
         fields = ["ticket", "fecha", "fecha_hasta", "hora_inicio", "hora_fin", "cliente", "sede", "actividad", "tipo", "linea",
-                  "encargados", "insumos", "notificar_a", "trabajo_alturas", "sst", "sst_persona",
+                  "encargados", "insumos", "notificar_a", "trabajo_alturas", "horario_confirmado", "sst", "sst_persona",
                   "sst_trabajo", "sst_duracion", "vehiculo", "vehiculo_placa", "vehiculo_conductor",
                   "vehiculo_hora_salida", "vehiculo_hasta"]
         widgets = {

@@ -117,6 +117,10 @@ def guardar(actividad, autor, horario_anterior=None, tecnicos_antes=None):
         actividad.motivo_rechazo = ""
     actividad.save()
     solicitar_vehiculo(actividad, autor)  # solo si se pide, cambia o se cancela el vehículo
+    # 14/12/2026: la solicitud SST (Pedro) sale al programar, igual que el vehículo a Logística; antes esperaba a que
+    # el cliente aceptara la autorización y SST se enteraba tarde (o el mismo día de la visita)
+    if actividad.sst and not actividad.sst_enviada and actividad.ultimo_dia >= timezone.localdate():
+        transaction.on_commit(lambda: avisar_sst(Actividad.objects.get(pk=actividad.pk)))
     if tecnicos_antes is not None or reprogramada:
         antes = list(actividad.tecnicos()) if tecnicos_antes is None else tecnicos_antes
         transaction.on_commit(lambda: avisar_tecnicos(actividad, antes, reprogramada))
@@ -341,12 +345,15 @@ def responder_autorizacion(actividad, aceptada, motivo="", correo="", nombre="")
     """
     actividad.autorizacion = A.ACEPTADA if aceptada else A.RECHAZADA
     actividad.autorizacion_respuesta = timezone.now()
+    if aceptada and actividad.choque:  # 14/12/2026: aceptó ese día y hora: ya no choca con su disponibilidad
+        actividad.horario_confirmado = True
+        actividad.calcular_choque()
     actividad.motivo_rechazo = "" if aceptada else motivo[:300]
     validos = {c.lower(): c for c in actividad.correos}
     actividad.respondio_correo = validos.get((correo or "").strip().lower(), "")
     actividad.respondio_nombre = (nombre or "").strip()[:150]
     actividad.save(update_fields=["autorizacion", "autorizacion_respuesta", "motivo_rechazo", "respondio_correo",
-                                  "respondio_nombre", "actualizado"])
+                                  "respondio_nombre", "horario_confirmado", "choque", "actualizado"])
     quien = actividad.quien_respondio
     por = f" (respondió {quien})" if quien else ""
     ticket = actividad.ticket

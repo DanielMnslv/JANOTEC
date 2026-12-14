@@ -159,6 +159,10 @@ class Actividad(models.Model):
     notificar_a = models.CharField("notificar a", max_length=500, blank=True,
                                    help_text="Correos del cliente que reciben la autorización de ingreso (separados por «;»).")
     trabajo_alturas = models.BooleanField("trabajo en alturas", default=False)
+    # 14/12/2026: el cliente ya acordó este día y hora aunque su ficha diga que ese día no puede: no va en rojo
+    horario_confirmado = models.BooleanField(
+        "el cliente confirmó este horario", default=False,
+        help_text="Márquelo si el cliente ya aceptó el día y la hora aunque su disponibilidad diga que no puede.")
     sst = models.BooleanField("acompañamiento SST (HSE)", default=False)
     sst_persona = models.CharField("persona HSE solicitada", max_length=150, blank=True)
     sst_trabajo = models.CharField("tipo de trabajo (justificación HSE)", max_length=200, blank=True)
@@ -242,7 +246,7 @@ class Actividad(models.Model):
         """Explica si el horario cae cuando el cliente no puede recibir la atención, o cuando el experto SST
         ya tiene otra actividad a esa hora (no puede estar en dos sitios)."""
         choque = ""
-        for dia in self.dias():  # cada día de la visita se revisa contra la disponibilidad del cliente
+        for dia in ([] if self.horario_confirmado else self.dias()):  # cada día contra la disponibilidad del cliente
             inicio = timezone.make_aware(datetime.combine(dia, self.hora_inicio))
             fin = timezone.make_aware(datetime.combine(dia, self.hora_fin))
             choque = (self.ticket.choque_con_restricciones(inicio, fin) if self.ticket_id
