@@ -41,6 +41,7 @@ INSTALLED_APPS = [
     "comercial",
     "cronograma",
     "inventario",
+    "secop",
 ]
 
 MIDDLEWARE = [

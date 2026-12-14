@@ -10,8 +10,9 @@ Actividad: {{ a.actividad }}
 {% endif %}
 Personal técnico:{% for t in tecnicos %}
 - {{ t.get_full_name|default:t.username }}{% if t.cargo %} · {{ t.cargo }}{% endif %}{% endfor %}
-
-Adjuntamos {{ adjuntos|length }} documento{{ adjuntos|length|pluralize }}: identificación y aportes a seguridad social de cada técnico{% if a.trabajo_alturas %} y certificados de trabajo seguro en alturas{% endif %}.
+{% if acompanante_sst %}Acompañamiento SST: {{ acompanante_sst.get_full_name|default:acompanante_sst.username }}{% if acompanante_sst.cargo %} · {{ acompanante_sst.cargo }}{% endif %}
+{% endif %}
+Adjuntamos {{ adjuntos|length }} documento{{ adjuntos|length|pluralize }}: identificación y aportes a seguridad social de cada técnico{% if acompanante_sst %} y del acompañante SST{% endif %}{% if a.trabajo_alturas %} y certificados de trabajo seguro en alturas{% endif %}.
 
 Por favor responda:
 ACEPTAR: {{ aceptar }}

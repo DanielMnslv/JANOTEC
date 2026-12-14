@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% load humanize %}
+{% block titulo %}Perfil de la empresa · SECOP{% endblock %}
+{% block contenido %}
+<h1 class="h3 page-title mb-1">Perfil de la empresa</h1>
+<p class="text-muted-jn mb-3">Lo que la revisión compara con los requisitos de cada proceso. Debe coincidir con el RUP y con los soportes que se presentan: lo que no esté aquí, la revisión lo marca como información faltante.</p>
+{% include "secop/_nav.html" with seccion="perfil" %}
+<div class="row g-4">
+  <div class="col-lg-7">
+    <div class="card mb-4" id="codigo">
+      <div class="card-header d-flex justify-content-between"><span>Códigos UNSPSC del RUP</span><a href="{% url 'secop:perfil_nuevo' 'codigo' %}" class="btn btn-sm btn-outline-primary py-0"><i class="bi bi-plus-lg"></i> Agregar</a></div>
+      <ul class="list-group list-group-flush small">
+        {% for c in perfil.codigos.all %}<li class="list-group-item d-flex justify-content-between"><span><strong>{{ c.codigo }}</strong> {{ c.descripcion }}</span><a href="{% url 'secop:perfil_item' 'codigo' c.pk %}"><i class="bi bi-pencil"></i></a></li>
+        {% empty %}<li class="list-group-item text-muted-jn">Sin códigos. Son la base para traer procesos.</li>{% endfor %}
+      </ul>
+    </div>
+    <div class="card mb-4" id="experiencia">
+      <div class="card-header d-flex justify-content-between"><span>Experiencia (contratos terminados)</span><a href="{% url 'secop:perfil_nuevo' 'experiencia' %}" class="btn btn-sm btn-outline-primary py-0"><i class="bi bi-plus-lg"></i> Agregar</a></div>
+      <ul class="list-group list-group-flush small">
+        {% for e in perfil.experiencias.all %}<li class="list-group-item d-flex justify-content-between gap-2"><span><strong>{{ e.contratante }}</strong> · {{ e.objeto|truncatechars:90 }}<br><span class="text-muted-jn">{% if e.valor %}${{ e.valor|intcomma }}{% endif %}{% if e.valor_smmlv %} · {{ e.valor_smmlv }} SMMLV{% endif %}{% if e.codigos %} · {{ e.codigos }}{% endif %}{% if e.en_rup %} · en el RUP{% endif %}{% if not e.soporte %} · <span class="text-warning">sin soporte</span>{% endif %}</span></span><a href="{% url 'secop:perfil_item' 'experiencia' e.pk %}"><i class="bi bi-pencil"></i></a></li>
+        {% empty %}<li class="list-group-item text-muted-jn">Sin contratos. La experiencia es el requisito habilitante que más se pide.</li>{% endfor %}
+      </ul>
+    </div>
+    <div class="card mb-4" id="certificacion">
+      <div class="card-header d-flex justify-content-between"><span>Certificaciones</span><a href="{% url 'secop:perfil_nuevo' 'certificacion' %}" class="btn btn-sm btn-outline-primary py-0"><i class="bi bi-plus-lg"></i> Agregar</a></div>
+      <ul class="list-group list-group-flush small">
+        {% for c in perfil.certificaciones.all %}<li class="list-group-item d-flex justify-content-between"><span><strong>{{ c.nombre }}</strong>{% if c.titular %} · {{ c.titular }}{% endif %}{% if c.emisor %} · {{ c.emisor }}{% endif %}<br><span class="{% if c.vigente %}text-muted-jn{% else %}text-danger{% endif %}">{% if c.vigente_hasta %}Vigente hasta {{ c.vigente_hasta|date:"d/m/Y" }}{% else %}Sin fecha de vencimiento{% endif %}</span></span><a href="{% url 'secop:perfil_item' 'certificacion' c.pk %}"><i class="bi bi-pencil"></i></a></li>
+        {% empty %}<li class="list-group-item text-muted-jn">Sin certificaciones (ISO, alturas, fabricantes, cursos del personal…).</li>{% endfor %}
+      </ul>
+    </div>
+    <div class="card mb-4" id="personal">
+      <div class="card-header d-flex justify-content-between"><span>Personal clave</span><a href="{% url 'secop:perfil_nuevo' 'personal' %}" class="btn btn-sm btn-outline-primary py-0"><i class="bi bi-plus-lg"></i> Agregar</a></div>
+      <ul class="list-group list-group-flush small">
+        {% for x in perfil.personal.all %}<li class="list-group-item d-flex justify-content-between"><span><strong>{{ x.nombre }}</strong>{% if x.cargo %} · {{ x.cargo }}{% endif %}<br><span class="text-muted-jn">{{ x.profesion }}{% if x.anios_experiencia %} · {{ x.anios_experiencia }} años{% endif %}{% if x.tarjeta_profesional %} · con tarjeta profesional{% endif %}</span></span><a href="{% url 'secop:perfil_item' 'personal' x.pk %}"><i class="bi bi-pencil"></i></a></li>
+        {% empty %}<li class="list-group-item text-muted-jn">Sin personal registrado (ingenieros, técnicos certificados, SST…).</li>{% endfor %}
+      </ul>
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="card"><div class="card-header">Datos generales, RUP e indicadores financieros</div>
+      <form method="post" class="card-body">{% csrf_token %}
+        {% for campo in form %}{% include "tickets/_campo.html" %}{% endfor %}
+        <button class="btn btn-primary"><i class="bi bi-check2"></i> Guardar perfil</button>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}

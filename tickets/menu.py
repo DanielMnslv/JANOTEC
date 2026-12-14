@@ -38,6 +38,7 @@ AREAS_DEL_ROL = {
     "administrativo": {"administrativa"},
     "financiera": {"financiera"},
     "central": {"central"},
+    "sst": {"sst"},  # 11/12/2026: SST y SIG (acompañamientos HSE y sus documentos)
     "cliente": {"cliente"},
 }
 
@@ -60,7 +61,7 @@ class Enlace:
 # Ícono de cada área: se ve en el menú compacto, en lugar del título
 ICONOS_AREA = {"tecnica": "bi-tools", "comercial": "bi-briefcase", "administrativa": "bi-building-gear",
                "bodega": "bi-box-seam", "financiera": "bi-cash-coin", "gestion": "bi-speedometer2",
-               "central": "bi-headset", "cliente": "bi-person"}
+               "central": "bi-headset", "sst": "bi-shield-check", "cliente": "bi-person"}
 
 
 @dataclass
@@ -184,6 +185,10 @@ def _grupos(request, datos):
     descargables = bool(disponibles(usuario)) and Enlace("Reportes en Excel", reverse("reportes_descargables"),
                                                         "bi-file-earmark-spreadsheet", u == "reportes_descargables")
     oportunidades = Enlace("Oportunidades", reverse("oportunidades"), "bi-graph-up-arrow", u == "oportunidades")
+    # Contratación pública (11/12/2026): procesos del SECOP II, revisión de requisitos y lo que nos falta (secop/)
+    from secop.permisos import ve_secop
+    secop = ve_secop(usuario) and Enlace("Contratación pública (SECOP)", reverse("secop:procesos"), "bi-bank",
+                                         ns == "secop")
 
     def comercial_pasos():
         """Comercial: radicar → gestión → levantamiento → propuesta (administrativa) → seguimiento → aprobada."""
@@ -208,7 +213,7 @@ def _grupos(request, datos):
             con_pestanas("Requerimientos", bandeja, "bi-briefcase",
                          ns == "comercial" and u not in (*MODULO_ADMINISTRATIVO, "nuevo"), etapas_bandeja,
                          ver=ns == "comercial" and u == "bandeja"),
-            oportunidades]
+            oportunidades, secop]
 
     def administrativa_pasos():
         """Administrativa: armar la propuesta → precios → aprobación de dirección → correcciones → enviadas."""
@@ -304,6 +309,7 @@ def _grupos(request, datos):
             grupo("gestion", "Gestión", "gestion",
                   Enlace("Indicadores", reverse("indicadores_centro"), "bi-graph-up", u in ("indicadores_centro", "indicadores_metas")),
                   descargables,
+                  not usuario.ve_comercial and secop,
                   Enlace("Ejemplos de redacción", reverse("redaccion_ejemplos"), "bi-mortarboard",
                          u in ("redaccion_ejemplos", "redaccion_ejemplo")),
                   Enlace("Configuración", reverse("admin:index"), "bi-gear"))
@@ -335,6 +341,12 @@ def _grupos(request, datos):
               *pasos(Enlace("Registrar solicitud", reverse("nuevo_ticket"), "bi-plus-circle", u == "nuevo_ticket"),
                      Enlace("Solicitudes registradas", reverse("mis_tickets"), "bi-list-check", u == "mis_tickets")),
               asignados)
+    elif usuario.es_sst:
+        grupo("sst", "SST y SIG", "sst",
+              *pasos(Enlace("Acompañamientos SST", reverse("cronograma:acompanamientos_sst"), "bi-shield-check",
+                            ns == "cronograma" and u == "acompanamientos_sst"),
+                     Enlace("Mis documentos", reverse("cronograma:mis_documentos"), "bi-person-vcard",
+                            ns == "cronograma" and u in ("mis_documentos", "documentos_tecnico"))))
     else:
         grupo("cliente", "Mis servicios", "cliente",
               *pasos(Enlace("Radicar solicitud", reverse("nuevo_ticket"), "bi-plus-circle", u == "nuevo_ticket"),
@@ -412,6 +424,7 @@ DESCRIPCIONES = {
     "Enviadas al cliente": "Propuestas ya enviadas.",
     "Propuestas": "Todas las propuestas.",
     "Catálogo de precios": "Precios de equipos y servicios para cotizar.",
+    "Contratación pública (SECOP)": "Procesos del SECOP II donde podemos participar y qué nos falta para cumplir.",
     "Tickets en bodega": "Tickets que necesitan material.",
     "Validar solicitudes de material": "Revise lo que pide el área técnica.",
     "Comprar lo que falta": "Órdenes de compra a proveedores.",
@@ -432,10 +445,12 @@ DESCRIPCIONES = {
     "Radicar solicitud": "Cree una nueva solicitud de servicio.",
     "Mis solicitudes": "Vea cómo van sus solicitudes.",
     "Historial de servicio": "Las visitas y actas de sus sedes.",
+    "Acompañamientos SST": "Visitas programadas que piden acompañamiento SST (HSE).",
+    "Mis documentos": "Identidad, seguridad social y alturas: van con cada autorización de ingreso.",
 }
 TITULOS_AREA = {"tecnica": "Área técnica", "comercial": "Comercial", "administrativa": "Área administrativa",
                 "bodega": "Bodega e inventario", "financiera": "Área financiera", "gestion": "Gestión",
-                "central": "Central de atención", "cliente": "Mis servicios"}
+                "central": "Central de atención", "sst": "SST y SIG", "cliente": "Mis servicios"}
 
 
 def _pendiente(e):

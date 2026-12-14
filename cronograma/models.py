@@ -16,6 +16,14 @@ from django.utils import timezone
 from tickets.models import fuera_de_horario
 
 
+def _palabras(texto):
+    """Las palabras de un nombre en minúscula y sin tildes («Pedro Martínez» → {"pedro", "martinez"})."""
+    import unicodedata
+
+    plano = unicodedata.normalize("NFKD", texto or "").encode("ascii", "ignore").decode().lower()
+    return {p for p in plano.replace(".", " ").replace("·", " ").split() if p}
+
+
 def ruta_documento(instancia, nombre):
     ext = os.path.splitext(nombre)[1].lower()[:10]
     return f"personal/{instancia.usuario_id}/{instancia.tipo}-{uuid.uuid4().hex}{ext}"
@@ -299,6 +307,21 @@ class Actividad(models.Model):
     def tecnicos(self):
         """El personal técnico encargado de la actividad."""
         return list(self.encargados.all())
+
+    def acompanante_sst(self):
+        """El usuario de SST/SIG que acompaña la visita, si la actividad lleva SST: el que coincide con la «persona HSE
+        solicitada» (todas sus palabras están en el nombre, sin importar tildes), o el único que haya si no se escribió
+        nadie. ``None`` si la persona HSE no es usuario de la plataforma (11/12/2026)."""
+        if not self.sst:
+            return None
+        from accounts.models import Usuario
+
+        candidatos = list(Usuario.personal_sst().order_by("pk"))
+        buscado = _palabras(self.sst_persona)
+        if not buscado:
+            return candidatos[0] if len(candidatos) == 1 else None
+        return next((u for u in candidatos
+                     if buscado <= _palabras(f"{u.first_name} {u.last_name} {u.username}")), None)
 
     # --- Valores iniciales desde el ticket -----------------------------------------
     TIPO_POR_TICKET = {"mantenimiento": Tipo.MANTENIMIENTO, "soporte": Tipo.SOPORTE, "requerimiento": Tipo.VISITA,
