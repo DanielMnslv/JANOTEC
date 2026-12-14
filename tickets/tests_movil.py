@@ -9,7 +9,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from accounts.models import Usuario
-from cronograma.models import Actividad, ReporteHorasExtra
+from cronograma.models import Actividad, ReporteHorasExtra, SolicitudViaticos
 from inventario import servicios
 from inventario.models import Activo, Lugar, MovimientoActivo
 from inventario.tests import BaseInventario
@@ -19,6 +19,34 @@ from .tests import ActaBase, BaseTickets, E
 
 
 class VisitasMovilesTests(BaseTickets):
+    def test_viaticos_moviles_muestran_solo_los_propios_y_el_reintento_no_avisa_dos_veces(self):
+        propio = self.crear_ticket(asignado_a=self.agente, estado=E.AUTORIZADO)
+        ajeno = self.crear_ticket(asignado_a=self.agente2, estado=E.AUTORIZADO)
+        SolicitudViaticos.objects.create(fecha=timezone.localdate(), destino="Otra sede", solicitada_por=self.agente2,
+                                         para_tecnicos=True, transporte=True)
+        url = reverse("movil_viaticos")
+        self.assertEqual(self.client.get(url).status_code, 401)
+        self.client.force_login(self.agente)
+        self.assertEqual(self.client.get(url).json()["viaticos"], [])
+        datos = {
+            "envio": str(uuid4()), "radicado": propio.radicado, "fecha": timezone.localdate().isoformat(),
+            "destino": "Sede técnica", "para_tecnicos": True, "transporte": True,
+        }
+        self.assertEqual(self.client.post(url, {**datos, "radicado": ajeno.radicado},
+                                          content_type="application/json").status_code, 404)
+        self.assertEqual(self.client.post(url, {**datos, "transporte": False},
+                                          content_type="application/json").status_code, 422)
+        with patch("cronograma.viaticos.avisar") as avisar:
+            with self.captureOnCommitCallbacks(execute=True):
+                creada = self.client.post(url, datos, content_type="application/json")
+                repetida = self.client.post(url, datos, content_type="application/json")
+            self.assertEqual(creada.status_code, 200, creada.content)
+            self.assertEqual(repetida.json(), creada.json())
+            avisar.assert_called_once()
+        solicitud = SolicitudViaticos.objects.get(envio_movil=datos["envio"])
+        self.assertEqual((solicitud.ticket, solicitud.solicitada_por), (propio, self.agente))
+        self.assertEqual(self.client.get(url).json()["viaticos"], [creada.json()])
+
     def test_login_con_csrf_permite_consultar_la_api_desde_la_app(self):
         cliente = Client(enforce_csrf_checks=True)
         ingreso = reverse("login")

@@ -617,6 +617,7 @@ class SolicitudViaticos(models.Model):
     detalle = models.CharField("detalle u otros conceptos", max_length=300, blank=True)
     estado = models.CharField(max_length=12, choices=Estado.choices, default=Estado.PENDIENTE, db_index=True)
     solicitada_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+")
+    envio_movil = models.UUIDField(null=True, blank=True, unique=True, editable=False)
     creado = models.DateTimeField(auto_now_add=True)
     # Lo que registra financiera al gestionarla
     valor_entregado = models.DecimalField("valor entregado", max_digits=12, decimal_places=2, null=True, blank=True)

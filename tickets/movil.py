@@ -13,9 +13,9 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_http_methods
 
 from comercial import servicios as comercial
-from cronograma import horas_validacion
+from cronograma import horas_validacion, viaticos as solicitudes_viaticos
 from cronograma.forms import CierreHorasExtraForm, ReporteHorasExtraForm
-from cronograma.models import Actividad, ReporteHorasExtra
+from cronograma.models import Actividad, ReporteHorasExtra, SolicitudViaticos
 from inventario.servicios import en_poder_de
 
 from . import informe as informes, notificaciones
@@ -51,6 +51,8 @@ def visitas(request):
         "tipos_acta": ActaSoporte.ACTIVIDADES,
         "roles_horas_extras": dict(ReporteHorasExtra.Rol.choices),
         "horas_extras": _horas_propias(request.user, hoy),
+        "viaticos": _viaticos_propios(request.user),
+        "conceptos_viaticos": dict(SolicitudViaticos.CONCEPTOS),
         "inventario": {
             "activos": [{"id": activo.pk, "placa": activo.placa, "nombre": activo.descripcion_corta}
                         for activo in activos],
@@ -85,6 +87,63 @@ def visitas(request):
                         if _informe_abierto(ticket) and _puede_entregar_informe(request.user, ticket) else None),
         } for ticket in tickets],
     })
+
+
+def _datos_viaticos(solicitud):
+    return {
+        "numero": solicitud.numero,
+        "fecha": solicitud.fecha.isoformat(),
+        "dias": solicitud.dias_texto,
+        "destino": solicitud.destino,
+        "radicado": solicitud.ticket.radicado if solicitud.ticket_id else "",
+        "conceptos": solicitud.conceptos_texto,
+        "estado": solicitud.get_estado_display(),
+    }
+
+
+def _viaticos_propios(usuario):
+    solicitudes = SolicitudViaticos.objects.filter(
+        Q(solicitada_por=usuario) | Q(actividad__encargados=usuario, para_tecnicos=True),
+    ).select_related("ticket", "actividad").distinct().order_by("-fecha", "-pk")[:60]
+    return [_datos_viaticos(solicitud) for solicitud in solicitudes]
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+def viaticos(request):
+    if not request.user.is_authenticated:
+        return JsonResponse({"error": "Inicia sesión para consultar tus viáticos."}, status=401)
+    if not request.user.es_personal:
+        return JsonResponse({"error": "Esta cuenta no tiene acceso al área técnica."}, status=403)
+    if request.method == "GET":
+        return JsonResponse({"viaticos": _viaticos_propios(request.user)})
+    if request.session.get("actuar_como_original"):
+        return JsonResponse({"error": "Usa tu propia cuenta para solicitar viáticos."}, status=403)
+    try:
+        datos = json.loads(request.body)
+        if not isinstance(datos, dict) or not all(isinstance(v, (str, bool)) for v in datos.values()):
+            raise ValueError
+        envio = UUID(str(datos.get("envio", "")))
+    except (ValueError, UnicodeError):
+        return JsonResponse({"error": "Los datos de viáticos no tienen un formato válido."}, status=400)
+
+    with transaction.atomic():
+        get_user_model().objects.select_for_update().get(pk=request.user.pk)
+        existente = SolicitudViaticos.objects.filter(envio_movil=envio).first()
+        if existente:
+            if existente.solicitada_por_id != request.user.pk:
+                return JsonResponse({"error": "El identificador pertenece a otra solicitud."}, status=409)
+            return JsonResponse(_datos_viaticos(existente))
+        radicado = str(datos.get("radicado", "")).strip()
+        ticket = get_object_or_404(tickets_visibles(request.user), radicado=radicado) if radicado else None
+        form = solicitudes_viaticos.SolicitudViaticosForm(datos)
+        if not form.is_valid():
+            return JsonResponse({"error": "Revisa los datos de la solicitud.", "campos": form.errors}, status=422)
+        solicitud = form.save(commit=False)
+        solicitud.ticket, solicitud.solicitada_por, solicitud.envio_movil = ticket, request.user, envio
+        solicitud.save()
+        transaction.on_commit(lambda: solicitudes_viaticos.avisar(solicitud), robust=True)
+        return JsonResponse(_datos_viaticos(solicitud))
 
 
 def _datos_horas(reporte):
@@ -164,7 +223,7 @@ def _datos_informe(ticket, borrador, usuario):
     if borrador:
         campos = {nombre: getattr(borrador, nombre) for nombre in InformeBorradorForm.Meta.fields}
         version = f"{borrador.pk}:{borrador.actualizado.isoformat()}"
-        estado = borrador.get_estado_display()
+        estado = "En revisión del coordinador" if borrador.listo_para_revisar else borrador.get_estado_display()
         editable = borrador.estado == InformeBorrador.Estado.BORRADOR
     else:
         campos = {"destinatario": ticket.empresa.razon_social, "asunto": ticket.asunto}
@@ -177,7 +236,9 @@ def _datos_informe(ticket, borrador, usuario):
         "estado": estado,
         "pdf_aprobado": bool(borrador and borrador.aprobado and borrador.archivo),
         "editable": editable,
-        "puede_enviar_revision": editable and usuario.es_supervisor and not usuario.es_direccion,
+        # Coordinador TIC: lo envía a dirección; quien lo redacta: lo pasa a revisión del coordinador
+        "puede_enviar_revision": editable and usuario.es_supervisor and not usuario.es_direccion and (
+            usuario.revisa_informes or not (borrador and borrador.listo_para_revisar)),
         "puede_decidir_revision": bool(usuario.es_direccion and borrador and borrador.en_revision),
         "puede_entregar_cliente": entrega_aprobada,
         "puede_pasar_administrativa": entrega_aprobada and bool(borrador.suministros.strip() or borrador.servicios.strip()),
@@ -277,9 +338,12 @@ def informe(request, radicado):
             for nombre, valor in form.cleaned_data.items():
                 setattr(borrador, nombre, valor)
         borrador = form.save()
-        if enviar_revision:
+        if enviar_revision and request.user.revisa_informes:
             informes.enviar_a_direccion(borrador, request.user, notificar=False)
             transaction.on_commit(lambda: notificaciones.informe_para_aprobar(borrador, request.user), robust=True)
+        elif enviar_revision and not borrador.listo_para_revisar:
+            informes.pasar_a_revision(borrador, request.user, notificar=False)
+            transaction.on_commit(lambda: notificaciones.informe_para_revisar(borrador, request.user), robust=True)
         return JsonResponse(_datos_informe(ticket, borrador, request.user))
 
 
