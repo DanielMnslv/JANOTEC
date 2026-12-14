@@ -123,6 +123,62 @@ class VisitasMovilesTests(BaseTickets):
         self.assertEqual(self.client.get(url).json()["horas_extras"], [])
         self.assertEqual(self.client.post(url, datos, content_type="application/json").status_code, 409)
 
+    @staticmethod
+    def _foto():
+        from io import BytesIO
+
+        from PIL import Image
+
+        archivo = BytesIO()
+        Image.new("RGB", (8, 8), "green").save(archivo, "JPEG")
+        return SimpleUploadedFile("foto.jpg", archivo.getvalue(), content_type="image/jpeg")
+
+    def test_horas_en_el_momento_con_foto_y_ubicacion_quedan_verificadas(self):
+        url = reverse("movil_horas_extras")
+        self.client.force_login(self.agente)
+        ahora = timezone.localtime()
+        inicio = {"momento": "inicio", "envio": str(uuid4()), "capturado": ahora.isoformat(), "rol": "bus",
+                  "cliente": "Sede de prueba", "lat": "2.9273", "lon": "-75.2819", "precision": "12"}
+        self.assertEqual(self.client.post(url, inicio).status_code, 422)  # sin foto
+        self.assertFalse(ReporteHorasExtra.objects.exists())
+        creado = self.client.post(url, {**inicio, "foto": self._foto()})
+        self.assertEqual(creado.status_code, 200, creado.content)
+        self.assertTrue(creado.json()["abierto"])
+        repetido = self.client.post(url, {**inicio, "foto": self._foto()})
+        self.assertEqual(repetido.json()["id"], creado.json()["id"])
+        self.assertEqual([h["envio"] for h in self.client.get(url).json()["horas_extras"]], [inicio["envio"]])
+        fin = {**inicio, "momento": "fin", "lat": "2.93", "lon": "-75.28"}
+        cerrado = self.client.post(url, {**fin, "foto": self._foto()})
+        self.assertEqual(cerrado.status_code, 200, cerrado.content)
+        self.assertEqual(self.client.post(url, {**fin, "foto": self._foto()}).json(), cerrado.json())
+        reporte = ReporteHorasExtra.objects.get()
+        self.assertEqual(reporte.validacion, ReporteHorasExtra.Validacion.VERIFICADO)
+        self.assertFalse(reporte.salida_tardia or reporte.llegada_tardia)
+        self.assertTrue(reporte.evidencia_salida and reporte.evidencia_llegada)
+        self.assertEqual((reporte.registrado_por, reporte.cerrado_por), (self.agente, self.agente))
+        self.assertEqual(reporte.precision_salida, 12)
+        self.client.force_login(self.agente2)
+        self.assertEqual(self.client.post(url, {**fin, "foto": self._foto()}).status_code, 409)
+
+    def test_horas_tomadas_sin_senal_llegan_con_la_hora_del_celular_por_validar(self):
+        url = reverse("movil_horas_extras")
+        self.client.force_login(self.agente)
+        ahora = timezone.localtime()
+        inicio = {"momento": "inicio", "envio": str(uuid4()), "capturado": (ahora - timedelta(hours=3)).isoformat(),
+                  "rol": "conductor", "cliente": "Sede rural", "foto": self._foto()}
+        self.assertEqual(self.client.post(url, inicio).status_code, 200)
+        fin = {"momento": "fin", "envio": inicio["envio"], "capturado": (ahora - timedelta(hours=1)).isoformat(),
+               "foto": self._foto()}
+        self.assertEqual(self.client.post(url, fin).status_code, 200)
+        reporte = ReporteHorasExtra.objects.get()
+        self.assertTrue(reporte.salida_tardia and reporte.llegada_tardia)
+        self.assertIn("sin señal", reporte.motivo_salida)
+        self.assertEqual(reporte.minutos, 120)
+        self.assertEqual(reporte.validacion, ReporteHorasExtra.Validacion.POR_VALIDAR)
+        adelantado = {**inicio, "envio": str(uuid4()), "capturado": (ahora + timedelta(hours=1)).isoformat(),
+                      "foto": self._foto()}
+        self.assertEqual(self.client.post(url, adelantado).status_code, 422)
+
 
 class ActaMovilTests(ActaBase):
     def test_registro_movil_con_evidencia_firmas_y_reintento(self):
