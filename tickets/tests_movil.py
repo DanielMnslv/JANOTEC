@@ -1,4 +1,5 @@
 from datetime import time, timedelta
+from unittest.mock import patch
 from uuid import uuid4
 
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -146,6 +147,34 @@ class InventarioMovilTests(BaseInventario):
 
 
 class InformeMovilTests(ActaBase):
+    def test_solo_coordinacion_envia_a_revision_y_el_reintento_no_notifica_dos_veces(self):
+        url = reverse("movil_informe", args=[self.ticket.radicado])
+        self.ticket.estado = E.INFORME
+        self.ticket.save(update_fields=["estado"])
+        borrador = InformeBorrador.objects.create(
+            ticket=self.ticket, destinatario="Empresa de prueba", asunto="Visita técnica",
+            introduccion="Revisión.", actividades="Se revisó una cámara.", conclusiones="Quedó operativa.",
+        )
+        self.client.force_login(self.agente)
+        informe = self.client.get(url).json()
+        self.assertFalse(informe["puede_enviar_revision"])
+        payload = {"version": informe["version"], "campos": informe["campos"], "accion": "enviar_revision"}
+        self.assertEqual(self.client.post(url, payload, content_type="application/json").status_code, 403)
+
+        self.client.force_login(self.supervisor)
+        self.assertTrue(self.client.get(url).json()["puede_enviar_revision"])
+        with patch("tickets.notificaciones.informe_para_aprobar") as notificar:
+            with self.captureOnCommitCallbacks(execute=True):
+                respuesta = self.client.post(url, payload, content_type="application/json")
+                repetida = self.client.post(url, payload, content_type="application/json")
+            self.assertEqual(respuesta.status_code, 200, respuesta.content)
+            self.assertEqual(repetida.json(), respuesta.json())
+            self.assertFalse(respuesta.json()["editable"])
+            notificar.assert_called_once()
+        borrador.refresh_from_db()
+        self.assertTrue(borrador.en_revision)
+        self.assertEqual(self.ticket.seguimientos.filter(mensaje__contains="Envió el informe técnico").count(), 1)
+
     def test_guardado_repetible_y_proteccion_de_cambios_en_la_web(self):
         self.client.force_login(self.agente)
         self.client.post(reverse("acta_nueva", args=[self.ticket.radicado]), self.datos_acta())

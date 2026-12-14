@@ -706,7 +706,7 @@ def pdf(borrador, definitivo=False):
     return f"{base}_{t.radicado}{sufijo}.pdf", buf.getvalue()
 
 
-def enviar_a_direccion(borrador, usuario):
+def enviar_a_direccion(borrador, usuario, *, notificar=True):
     """Coordinación da el informe por revisado y lo envía a dirección, que lo aprueba o lo devuelve."""
     from . import notificaciones
     from .models import Seguimiento
@@ -715,7 +715,8 @@ def enviar_a_direccion(borrador, usuario):
     borrador.save(update_fields=["estado", "actualizado"])
     Seguimiento.objects.create(ticket=borrador.ticket, autor=usuario, tipo=Seguimiento.Tipo.NOTA_INTERNA, interno=True,
                                mensaje="Envió el informe técnico a dirección para su revisión y aprobación.")
-    notificaciones.informe_para_aprobar(borrador, usuario)
+    if notificar:
+        notificaciones.informe_para_aprobar(borrador, usuario)
 
 
 def devolver(borrador, usuario, motivo):

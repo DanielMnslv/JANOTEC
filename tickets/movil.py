@@ -13,7 +13,7 @@ from django.views.decorators.http import require_GET, require_http_methods
 from cronograma.models import Actividad
 from inventario.servicios import en_poder_de
 
-from . import informe as informes
+from . import informe as informes, notificaciones
 from .forms import InformeBorradorForm
 from .models import ActaSoporte, InformeBorrador, Ticket
 from .permisos import tickets_visibles
@@ -71,13 +71,13 @@ def visitas(request):
             "ciudad": (ticket.sede.ciudad if ticket.sede else "") or ticket.empresa.ciudad,
             "recibio": ticket.contacto_nombre,
             "version_acta": _version_visita(ticket) if _puede_diligenciar_acta(request.user, ticket) else "",
-            "informe": (_datos_informe(ticket, informes.vigente(ticket))
+            "informe": (_datos_informe(ticket, informes.vigente(ticket), request.user)
                         if _informe_abierto(ticket) and _puede_entregar_informe(request.user, ticket) else None),
         } for ticket in tickets],
     })
 
 
-def _datos_informe(ticket, borrador):
+def _datos_informe(ticket, borrador, usuario):
     if borrador:
         campos = {nombre: getattr(borrador, nombre) for nombre in InformeBorradorForm.Meta.fields}
         version = f"{borrador.pk}:{borrador.actualizado.isoformat()}"
@@ -93,6 +93,7 @@ def _datos_informe(ticket, borrador):
         "version": version,
         "estado": estado,
         "editable": editable,
+        "puede_enviar_revision": editable and usuario.es_supervisor and not usuario.es_direccion,
         "campos": campos,
     }
 
@@ -110,34 +111,45 @@ def informe(request, radicado):
     if request.method == "GET":
         if not _informe_abierto(ticket):
             return JsonResponse({"error": "El ticket no está en elaboración de informe."}, status=409)
-        return JsonResponse(_datos_informe(ticket, informes.vigente(ticket)))
+        return JsonResponse(_datos_informe(ticket, informes.vigente(ticket), request.user))
     try:
         datos = json.loads(request.body)
         if not isinstance(datos, dict) or not isinstance(datos.get("campos"), dict):
             raise ValueError
         campos = datos["campos"]
-        if any(not isinstance(valor, str) for valor in campos.values()):
+        accion = datos.get("accion", "guardar")
+        if accion not in ("guardar", "enviar_revision") or any(not isinstance(valor, str) for valor in campos.values()):
             raise ValueError
     except (ValueError, UnicodeError):
         return JsonResponse({"error": "El formato del informe no es válido."}, status=400)
+    enviar_revision = accion == "enviar_revision"
+    if enviar_revision and (not request.user.es_supervisor or request.user.es_direccion):
+        return JsonResponse({"error": "Solo coordinación puede enviar el informe a revisión."}, status=403)
     with transaction.atomic():
         ticket = Ticket.objects.select_for_update().get(pk=ticket.pk)
         if not _informe_abierto(ticket) or not _puede_entregar_informe(request.user, ticket):
             return JsonResponse({"error": "Cambió el estado o la asignación del informe."}, status=409)
         borrador = ticket.informes_borrador.select_for_update().first()
-        actual = _datos_informe(ticket, borrador)
+        actual = _datos_informe(ticket, borrador, request.user)
+        form = InformeBorradorForm(campos, instance=borrador)
+        if enviar_revision and borrador and borrador.en_revision:
+            if form.is_valid() and form.cleaned_data == actual["campos"]:
+                return JsonResponse(actual)
         if not actual["editable"]:
             return JsonResponse({"error": "El informe está aprobado o en revisión."}, status=409)
-        form = InformeBorradorForm(campos, instance=borrador)
         if not form.is_valid():
             return JsonResponse({"error": "Revisa los campos del informe.", "campos": form.errors}, status=422)
         if datos.get("version") != actual["version"]:
-            if borrador and form.cleaned_data == actual["campos"]:
+            if not enviar_revision and borrador and form.cleaned_data == actual["campos"]:
                 return JsonResponse(actual)
             return JsonResponse({"error": "El borrador cambió en JANOTEC. Revisa la versión del servidor antes de reemplazarla."},
                                 status=409)
+        tipo = borrador.tipo if borrador else informes.tipo_sugerido(ticket)
+        if enviar_revision and tipo == InformeBorrador.Tipo.ESTUDIO and not (
+            form.cleaned_data["suministros"].strip() or form.cleaned_data["servicios"].strip()
+        ):
+            return JsonResponse({"error": "Agrega los equipos, materiales o servicios requeridos antes de enviar."}, status=422)
         if borrador is None:
-            tipo = informes.tipo_sugerido(ticket)
             if tipo != InformeBorrador.Tipo.ESTUDIO and not ticket.actas.exists():
                 return JsonResponse({"error": "Registra primero el acta de la visita."}, status=409)
             borrador = informes.generar(ticket, request.user, tipo=tipo)
@@ -145,4 +157,7 @@ def informe(request, radicado):
             for nombre, valor in form.cleaned_data.items():
                 setattr(borrador, nombre, valor)
         borrador = form.save()
-        return JsonResponse(_datos_informe(ticket, borrador))
+        if enviar_revision:
+            informes.enviar_a_direccion(borrador, request.user, notificar=False)
+            transaction.on_commit(lambda: notificaciones.informe_para_aprobar(borrador, request.user), robust=True)
+        return JsonResponse(_datos_informe(ticket, borrador, request.user))
