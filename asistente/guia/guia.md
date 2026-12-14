@@ -46,11 +46,15 @@ Qué vigilar: tickets sin movimiento por días, tickets generados que nadie ha r
 
 El cronograma es la programación semanal de actividades de campo. Cada actividad tiene fecha (o rango de días), hora de inicio y fin, cliente, sede, encargados, tipo, línea o solución, insumos y si es trabajo en alturas.
 
-Flujo de la semana: el coordinador programa las actividades; al programar puede marcar acompañamiento SST, vehículo y viáticos, que avisan a quien corresponde; se envía la autorización al cliente, que responde por enlace aceptando o rechazando (con motivo y nombre de quien respondió); si el cliente rechaza, la visita no se hace y hay que reprogramar o resolver el motivo con el cliente; el cronograma se publica y se envía por correo. Hay un envío automático programable (por defecto los jueves a las 4 p. m.) y se puede elegir si se envía la semana actual o la siguiente. También existe un enlace del cronograma para compartir con quien no tiene cuenta.
+Flujo de la semana: el coordinador programa las actividades; al programar puede marcar acompañamiento SST, vehículo y viáticos, que avisan a quien corresponde (desde diciembre de 2026 la solicitud SST sale al programar, sin esperar a que el cliente acepte); se envía la autorización al cliente, que responde por enlace aceptando o rechazando (con motivo y nombre de quien respondió); si el cliente rechaza, la visita no se hace y hay que reprogramar o resolver el motivo con el cliente; el cronograma se publica y se envía por correo. Hay un envío automático programable (por defecto los jueves a las 4 p. m.) y se puede elegir si se envía la semana actual o la siguiente. También existe un enlace del cronograma para compartir con quien no tiene cuenta.
 
 Documentos del personal: cada técnico tiene documento de identidad, aportes a seguridad social (cambia cada mes) y certificado de trabajo seguro en alturas, con fecha de vigencia. Van adjuntos a la autorización de ingreso; el de alturas solo si la actividad es en alturas. Un documento vencido puede frenar una visita.
 
 Planes de mantenimiento: cada sede puede tener planes por sistema (CCTV, alarma, control de acceso…), con frecuencia (mensual, trimestral, semestral o anual), fecha del próximo mantenimiento y contrato opcional. Se manejan en «Clientes y sedes». Quince días antes (MANTENIMIENTO_DIAS_ANTES) la plataforma avisa a coordinación por correo y en Mi día; ya no crea el ticket sola. Coordinación lo crea con «Programar mantenimiento» en la ficha de la sede, y el ticket lleva la lista de equipos instalados de ese sistema. Al programarlo, la fecha siguiente se corre según la frecuencia; con el contrato vencido el ticket lo advierte.
+
+Disponibilidad del cliente: si la visita cae en un día u hora en que la ficha del cliente dice que no puede recibir, la actividad sale en rojo. Si el cliente ya aceptó ese día y hora, se marca «el cliente confirmó este horario» y deja de salir en rojo; cuando el cliente acepta la autorización, se marca solo.
+
+Respuesta del cliente por fuera del botón: si el cliente aprueba o rechaza respondiendo el correo o por teléfono, el coordinador la registra en la actividad con «Respuesta del cliente». Queda igual que si hubiera oprimido el botón (estado del ticket, aviso a coordinación y solicitud SST si faltaba), con constancia de quién la registró y por qué medio respondió el cliente.
 
 Equipos instalados: inventario de equipos por sede (tipo, marca, modelo, serial, ubicación, si es del cliente o de JANOTEC).
 
@@ -58,7 +62,7 @@ Qué vigilar: visitas de los próximos días sin autorización del cliente, docu
 
 ## Viáticos, vehículos y horas extras
 
-Viáticos: cuando una actividad del cronograma se marca con viáticos (para personal SST/SGI, para técnicos o ambos), la plataforma crea una solicitud y avisa por correo a Financiera, que los entrega y la marca como gestionada (o cancelada si ya no se necesitan). Cada solicitud tiene fecha del desplazamiento, cliente y sede, quiénes van y los conceptos (alimentación, transporte, gasolina, otros). También se pueden pedir desde el ticket.
+Viáticos: cuando una actividad del cronograma se marca con viáticos (para personal SST/SGI, para técnicos o ambos), la plataforma crea una solicitud y avisa por correo a Financiera, que los entrega y la marca como gestionada (o cancelada si ya no se necesitan). Cada solicitud tiene fecha del desplazamiento, cliente y sede, quiénes van y los conceptos (alimentación, transporte, gasolina, otros). También se pueden pedir desde el ticket. Si SST acompaña todo el día o más, la plataforma exige marcar viáticos SST/SGI. Cuando la visita dura varios días, la solicitud dice el rango completo (del primer al último día), para que Financiera vea cuántos días son.
 
 Vehículos: al programar se marca si la actividad requiere vehículo. Luego se asigna placa, conductor, hora de salida y fecha de fin del recorrido. La plataforma registra a quién se envió la asignación.
 
@@ -110,7 +114,7 @@ Qué vigilar: revisar Mi día al empezar la jornada y los indicadores una vez po
 
 ## Tareas automáticas y despliegue
 
-Algunas tareas corren solas porque el servidor las programa (cron). Si una no está programada, esa parte deja de funcionar sin avisar: cerrar_resueltos (cada hora), enviar_cronograma (jueves en la tarde), generar_mantenimientos (diario, avisa los mantenimientos que llegan), alerta_stock (semanal), avisar_propuestas_sin_respuesta (diario), traer_secop (diario) e informe_mejora (lunes, informe del asistente).
+Algunas tareas corren solas porque el servidor las programa (cron). Si una no está programada, esa parte deja de funcionar sin avisar: cerrar_resueltos (cada hora), enviar_cronograma (jueves en la tarde), generar_mantenimientos (diario, avisa los mantenimientos que llegan), alerta_stock (semanal), avisar_propuestas_sin_respuesta (diario), secop_automatico (diario a las 6 a. m.: trae procesos del SECOP II y los revisa con IA dentro de un tope) e informe_mejora (lunes, informe del asistente).
 
 Despliegue: el README describe que cada cambio en main de GitHub llega al servidor por Plesk Git, que migra, recoge estáticos y reinicia, con actualizar.sh como respaldo. En diciembre de 2026 el código también se ha copiado y migrado a mano con /opt/plesk/python/3/bin/python3.10 como usuario y.prada. Conviene dejar un solo método claro.
 
