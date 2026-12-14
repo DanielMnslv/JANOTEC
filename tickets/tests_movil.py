@@ -149,6 +149,47 @@ class InventarioMovilTests(BaseInventario):
 
 
 class InformeMovilTests(ActaBase):
+    def test_traslado_movil_pasa_pdf_y_tabla_aprobada_sin_repetir_la_propuesta(self):
+        self.ticket.estado = E.INFORME
+        self.ticket.save(update_fields=["estado"])
+        informe = InformeBorrador.objects.create(
+            ticket=self.ticket, destinatario="Empresa", asunto="Propuesta técnica",
+            introduccion="Revisión.", actividades="Se revisó la sede.", conclusiones="Requiere cambio.",
+            estado=InformeBorrador.Estado.APROBADO,
+        )
+        informe.archivo.save("aprobado.pdf", ContentFile(b"%PDF-1.4"))
+        self.client.force_login(self.agente)
+        url = reverse("movil_informe", args=[self.ticket.radicado])
+        consulta = self.client.get(url).json()
+        payload = {"accion": "pasar_administrativa", "version": consulta["version"], "motivo": "Nota operativa interna."}
+        self.assertFalse(consulta["puede_pasar_administrativa"])
+        self.assertEqual(self.client.post(url, payload, content_type="application/json").status_code, 422)
+        self.assertFalse(Adjunto.objects.filter(ticket=self.ticket, es_informe=True).exists())
+
+        informe.suministros = "2 Cámara IP | DS-1 | Hikvision"
+        informe.servicios = "1 Instalación"
+        informe.save()
+        consulta = self.client.get(url).json()
+        self.assertTrue(consulta["puede_pasar_administrativa"])
+        payload["version"] = consulta["version"]
+        with patch("comercial.servicios.notif._enviar") as notificar:
+            with self.captureOnCommitCallbacks(execute=True):
+                traslado = self.client.post(url, payload, content_type="application/json")
+                repetido = self.client.post(url, payload, content_type="application/json")
+            self.assertEqual(traslado.status_code, 200, traslado.content)
+            self.assertTrue(traslado.json()["pasado_administrativa"])
+            self.assertIn(repetido.status_code, (404, 409))
+            notificar.assert_called_once()
+        self.ticket.refresh_from_db()
+        self.assertEqual(self.ticket.area, "comercial")
+        ficha = self.ticket.ficha
+        self.assertEqual(ficha.etapa, ficha.Etapa.ELABORANDO)
+        self.assertEqual(ficha.informe.servicios, "1 Instalación")
+        self.assertEqual(ficha.informe.materiales, "2 Cámara IP DS-1 Hikvision")
+        adjunto = Adjunto.objects.get(ticket=self.ticket, es_informe=True)
+        self.assertTrue(adjunto.seguimiento.interno)
+        self.assertFalse(self.ticket.seguimientos.filter(interno=False, mensaje__contains="operativa interna").exists())
+
     def test_entrega_movil_adjunta_pdf_aprobado_y_no_repite_notificacion(self):
         self.ticket.estado = E.INFORME
         self.ticket.save(update_fields=["estado"])

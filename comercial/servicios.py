@@ -125,7 +125,7 @@ def solicitar_levantamiento(ficha, autor, nota, jornada=""):
     )
 
 
-def devolver_a_comercial(ficha, autor, resultado, servicios="", materiales=None):
+def devolver_a_comercial(ficha, autor, resultado, servicios="", materiales=None, *, notificar_al_confirmar=False):
     """El área técnica terminó el levantamiento: el ticket vuelve a comercial con el resultado.
     Si el informe técnico separa servicios y materiales, el informe del requerimiento nace con esas listas."""
     t = ficha.ticket
@@ -150,20 +150,25 @@ def devolver_a_comercial(ficha, autor, resultado, servicios="", materiales=None)
         cerrar_por_reenvio(t, tramo.A_TECNICA, autor, "El área técnica completó el informe y lo volvió a enviar.")
         seg = _seguimiento(t, autor, "Terminamos la visita técnica. Estamos preparando su propuesta económica.")
     # Al cliente no le llega correo por los traspasos entre áreas: lo ve al consultar su solicitud
-    notif._enviar(f"[{t.radicado}] Levantamiento listo · {t.empresa}",
-                  "\n".join([f"{tecnico or autor} terminó el levantamiento de «{t.asunto}».", "", resultado, "",
-                             f"Elaborar la propuesta: {settings.SITIO_URL.rstrip('/')}{ficha.get_absolute_url()}"]),
-                  _correos_propuesta(ficha))
+    def notificar():
+        notif._enviar(f"[{t.radicado}] Levantamiento listo · {t.empresa}",
+                      "\n".join([f"{tecnico or autor} terminó el levantamiento de «{t.asunto}».", "", resultado, "",
+                                 f"Elaborar la propuesta: {settings.SITIO_URL.rstrip('/')}{ficha.get_absolute_url()}"]),
+                      _correos_propuesta(ficha))
+    if notificar_al_confirmar:
+        transaction.on_commit(notificar, robust=True)
+    else:
+        notificar()
 
 
-def pasar_a_propuesta(ticket, autor, informe, servicios="", materiales=None):
+def pasar_a_propuesta(ticket, autor, informe, servicios="", materiales=None, *, notificar_al_confirmar=False):
     """Toma de requerimientos o diagnóstico con su informe técnico: el mismo ticket pasa a comercial para la propuesta."""
     ficha = getattr(ticket, "ficha", None)
     if ficha is None:
         origen = F.Origen.CLIENTE if ticket.solicitante.es_cliente else F.Origen.COMERCIAL
         ficha = F.objects.create(ticket=ticket, origen=origen, etapa=F.Etapa.LEVANTAMIENTO,
                                  municipio=ticket.municipio, direccion=ticket.direccion)
-    devolver_a_comercial(ficha, autor, informe, servicios, materiales)
+    devolver_a_comercial(ficha, autor, informe, servicios, materiales, notificar_al_confirmar=notificar_al_confirmar)
     return ficha
 
 
