@@ -1,369 +1,385 @@
-{% extends "base.html" %}
-{% load static %}
-{% block titulo %}Acta de soporte · {% if ticket %}{{ ticket.radicado }}{% else %}{{ empresa.razon_social }}{% endif %}{% endblock %}
-{% block head %}<style>
-  .grupo-equipos > button .flecha-grupo { transition: transform .2s; transform: rotate(180deg); }
-  .grupo-equipos > button.collapsed .flecha-grupo { transform: none; }
-  .grupo-equipos > button:not(.collapsed) { background: var(--bs-tertiary-bg); }
-</style>{% endblock %}
-{% block contenido %}
-{% if ticket %}<a href="{{ ticket.get_absolute_url }}" class="small text-decoration-none"><i class="bi bi-arrow-left"></i> {{ ticket.radicado }}</a>
-{% else %}<a href="{% url 'acta_sin_programar' %}?empresa={{ empresa.pk }}" class="small text-decoration-none"><i class="bi bi-arrow-left"></i> Cambiar cliente o sede</a>{% endif %}
-<h1 class="h3 page-title mt-2 mb-1">Acta de soporte, instalación, desinstalación</h1>
-{% if ticket %}<p class="text-muted-jn mb-4">Diligencie el acta al terminar la visita. Queda en el historial de la sede, el cliente la ve en su solicitud y se envía copia a los correos indicados.</p>
-{% else %}<p class="text-muted-jn mb-4"><span class="badge text-bg-warning me-1">Trabajo no programado</span> Deje constancia del trabajo que el cliente pidió y se resolvió en el momento. El acta queda en el historial de la sede y se envía copia a los correos indicados.</p>{% endif %}
-
-<form method="post" enctype="multipart/form-data" novalidate id="form-acta"
-      data-borrador="acta:{{ user.pk }}:{% if ticket %}{{ ticket.radicado }}{% else %}{{ empresa.pk }}-{{ sede.pk|default:0 }}{% endif %}"
-      {% if ticket %}data-campo-acta="{% url 'acta_nueva' ticket.radicado %}" data-campo-version="{{ version_visita }}"
-      data-campo-identificador="{{ identificador_envio }}"{% endif %}{% if form.is_bound %} data-reenviado="1"{% endif %}>
-  {% csrf_token %}
-  {% if form.errors or equipos.total_error_count or utilizados.total_error_count or retirados.total_error_count or requeridos.total_error_count %}
-    <div class="alert alert-warning"><i class="bi bi-exclamation-circle"></i> Revise los campos marcados.
-      {% for e in form.non_field_errors %}<div>{{ e }}</div>{% endfor %}
-      {% for e in equipos.non_form_errors %}<div>{{ e }}</div>{% endfor %}
-      {% for e in utilizados.non_form_errors %}<div>{{ e }}</div>{% endfor %}
-    </div>
-  {% endif %}
-  <div class="row g-4">
-    <div class="col-lg-8">
-      <div class="card mb-4"><div class="card-body p-4">
-        <section class="paso-form">
-          <h2 class="h6 paso-titulo"><span class="paso-num">1</span> Visita</h2>
-          <div class="row">
-            <div class="col-md-4 mb-3"><label class="form-label fw-medium">Cliente</label><div class="form-control bg-light">{{ empresa.razon_social }}</div></div>
-            <div class="col-md-4 mb-3"><label class="form-label fw-medium">Sede</label><div class="form-control bg-light">{{ sede|default:"—" }}</div></div>
-            {% include "tickets/_campo.html" with campo=form.ciudad clase="col-md-4" %}
-          </div>
-          <div class="mb-3">
-            <label class="form-label fw-medium">{{ form.modalidad.label }} <span class="text-danger">*</span></label>
-            <div class="d-flex flex-wrap gap-3">{% for op in form.modalidad %}<div class="form-check">{{ op.tag }} <label class="form-check-label" for="{{ op.id_for_label }}">{{ op.choice_label }}</label></div>{% endfor %}</div>
-            <div class="small text-muted-jn" id="nota-virtual" hidden>Virtual: por teléfono, videollamada o acceso remoto. No se pide la firma del cliente ni se registra la ubicación.</div>
-            {% for e in form.modalidad.errors %}<div class="text-danger small mt-1">{{ e }}</div>{% endfor %}
-          </div>
-        </section>
-
-        <section class="paso-form">
-          <h2 class="h6 paso-titulo"><span class="paso-num">2</span> Trabajo realizado</h2>
-          <div class="row">
-            <div class="col-md-6 mb-3">
-              <label class="form-label fw-medium">{{ form.actividad.label }} <span class="text-danger">*</span></label>
-              <div class="d-flex flex-wrap gap-3">{% for op in form.actividad %}<div class="form-check">{{ op.tag }} <label class="form-check-label" for="{{ op.id_for_label }}">{{ op.choice_label }}</label></div>{% endfor %}</div>
-              {% for e in form.actividad.errors %}<div class="text-danger small mt-1">{{ e }}</div>{% endfor %}
-            </div>
-            {% include "tickets/_campo.html" with campo=form.sistema clase="col-md-6" %}
-          </div>
-          {% include "tickets/_campo.html" with campo=form.diagnostico %}
-        </section>
-
-        <section class="paso-form">
-          <h2 class="h6 paso-titulo"><span class="paso-num">3</span> Relación de equipos y materiales</h2>
-          <p class="small text-muted-jn mb-2">Toque la lista que necesite para abrirla; las demás quedan cerradas.</p>
-          {# Tres listas plegables: el técnico abre solo la que necesita #}
-          <div class="equipos-acta-grupos">
-          {% for clave, fs, titulo, icono, ayuda in grupos_equipos %}
-            <div class="border rounded mb-2 grupo-equipos" data-prefijo="{{ fs.prefix }}">
-              <button type="button" class="btn w-100 text-start d-flex align-items-center gap-2 py-3 px-3{% if not fs.abierto %} collapsed{% endif %}"
-                      data-bs-toggle="collapse" data-bs-target="#grupo-{{ fs.prefix }}" aria-expanded="{% if fs.abierto %}true{% else %}false{% endif %}" aria-controls="grupo-{{ fs.prefix }}">
-                <span class="badge rounded-pill text-bg-secondary">{{ forloop.counter }}</span>
-                <i class="bi {{ icono }}"></i> <span class="fw-semibold">{{ titulo }}</span>
-                <span class="badge text-bg-primary ms-auto contador-equipos" hidden>0</span>
-                <i class="bi bi-chevron-down ms-2 flecha-grupo"></i>
-              </button>
-              <div class="collapse{% if fs.abierto %} show{% endif %}" id="grupo-{{ fs.prefix }}">
-                <div class="px-3 pb-3">
-                  <p class="small text-muted-jn mb-2">{{ ayuda|safe }}</p>
-                  {% if clave == "intervenido" and equipos_sede %}{% include "tickets/_acta_equipos_sede.html" %}{% endif %}
-                  {% if clave == "utilizado" %}{% if propuesta_material %}{% include "tickets/_acta_material_propuesta.html" %}{% endif %}{% include "inventario/_acta_materiales.html" %}{% endif %}
-                  {{ fs.management_form }}
-                  {% for e in fs.non_form_errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
-                  <div id="lista-{{ fs.prefix }}"{% if clave == "utilizado" %} class="mt-3"{% endif %}>
-                    {% for f in fs %}{% include "tickets/_equipo_acta.html" %}{% endfor %}
-                  </div>
-                  <template id="plantilla-{{ fs.prefix }}">{% with f=fs.empty_form %}{% include "tickets/_equipo_acta.html" %}{% endwith %}</template>
-                  <button type="button" class="btn btn-outline-primary btn-sm agregar-fila" data-prefijo="{{ fs.prefix }}"><i class="bi bi-plus-lg"></i> {{ fs.boton }}</button>
-                </div>
-              </div>
-            </div>
-          {% endfor %}
-          </div>
-        </section>
-
-        <section class="paso-form">
-          <h2 class="h6 paso-titulo"><span class="paso-num">4</span> Resultado</h2>
-          <div class="mb-3">
-            <label class="form-label fw-medium">{{ form.resultado.label }} <span class="text-danger">*</span></label>
-            <div class="d-flex flex-wrap gap-3">{% for op in form.resultado %}<div class="form-check">{{ op.tag }} <label class="form-check-label" for="{{ op.id_for_label }}">{{ op.choice_label }}</label></div>{% endfor %}</div>
-            {% for e in form.resultado.errors %}<div class="text-danger small mt-1">{{ e }}</div>{% endfor %}
-          </div>
-          {% include "tickets/_campo.html" with campo=form.observaciones %}
-          <div class="row g-3">
-            <div class="col-md-6">{% include "tickets/_campo.html" with campo=form.evidencias_proceso %}</div>
-            <div class="col-md-6">{% include "tickets/_campo.html" with campo=form.evidencias_resultado %}</div>
-          </div>
-        </section>
-
-        <section class="paso-form">
-          <h2 class="h6 paso-titulo"><span class="paso-num">5</span> Asistentes y firmas</h2>
-          <div class="row g-3">
-            <div class="col-md-6">
-              <div class="firma-bloque">
-                <div class="fw-semibold">{{ user.get_full_name|default:user.username }}</div>
-                <div class="small text-muted-jn mb-2">Técnico</div>
-                {% include "tickets/_campo.html" with campo=form.cargo_tecnico %}
-                {% include "tickets/_firma.html" with campo=form.firma_tecnico titulo="Firma del técnico" obligatoria=True %}
-              </div>
-            </div>
-            <div class="col-md-6">
-              <div class="firma-bloque">
-                <div class="fw-semibold">Representante del cliente</div>
-                <div class="small text-muted-jn mb-2">Quien recibe el servicio</div>
-                {% include "tickets/_campo.html" with campo=form.recibio %}
-                {% include "tickets/_campo.html" with campo=form.cargo_recibio %}
-                <div id="caja-firma-cliente">{% include "tickets/_firma.html" with campo=form.firma_cliente titulo="Firma del representante del cliente" obligatoria=True %}</div>
-              </div>
-            </div>
-            <div class="col-12">
-              <details class="firma-bloque" {% if form.acompanante_nombre.value %}open{% endif %}>
-                <summary class="fw-semibold">Agregar técnico encargado 2 (otro técnico que asistió)</summary>
-                <div class="row mt-2">
-                  {% include "tickets/_campo.html" with campo=form.acompanante_nombre clase="col-md-6" %}
-                  {% include "tickets/_campo.html" with campo=form.acompanante_cargo clase="col-md-6" %}
-                </div>
-                {% include "tickets/_firma.html" with campo=form.firma_acompanante titulo="Firma del técnico encargado 2" %}
-              </details>
-            </div>
-          </div>
-        </section>
-
-        <section class="paso-form oportunidad-acta">
-          <h2 class="h6 paso-titulo"><span class="paso-num">6</span> ¿Detectó otra necesidad u oportunidad? <span class="small fw-normal text-muted-jn">(opcional · interno)</span></h2>
-          <p class="small text-muted-jn mt-n1"><i class="bi bi-lock"></i> El cliente no ve esta sección. Llega al área comercial: «una venta jala otra».</p>
-          <div class="opciones-servicio mb-3">
-            {% for op in form.oportunidad_servicios %}
-              <label class="opcion-servicio" for="{{ op.id_for_label }}">{{ op.tag }} {{ op.choice_label }}</label>
-            {% endfor %}
-          </div>
-          {% include "tickets/_campo.html" with campo=form.oportunidad_nota %}
-        </section>
-
-        <section class="paso-form">
-          <h2 class="h6 paso-titulo"><span class="paso-num">7</span> Envío</h2>
-          {% include "tickets/_campo.html" with campo=form.copia_correo %}
-          {% if not ticket %}
-          {% elif ticket.ficha.etapa == 'levantamiento' %}
-            <div class="alert alert-info small py-2"><i class="bi bi-info-circle"></i> Visita de levantamiento: después de guardar el acta, diligencie el <b>informe del requerimiento</b> (qué necesita el cliente y los materiales y equipos). Con ese informe el ticket pasa al área Administrativa para la propuesta.</div>
-          {% else %}{% include "tickets/_campo.html" with campo=form.marcar_resuelto %}{% endif %}
-          {{ form.latitud }}{{ form.longitud }}
-          <div class="small text-muted-jn" id="estado-gps"><i class="bi bi-geo-alt"></i> Obteniendo la ubicación de la visita…</div>
-        </section>
-
-        <div class="small text-muted-jn text-end mb-2" id="estado-borrador"><i class="bi bi-phone"></i> Lo que diligencie se guarda solo en este dispositivo: si sale (una llamada, otra aplicación) no se pierde.</div>
-        <div class="d-flex justify-content-end gap-2">
-          <a href="{% if ticket %}{{ ticket.get_absolute_url }}{% else %}{% url 'actas_lista' %}{% endif %}" class="btn btn-light">Cancelar</a>
-          <button class="btn btn-accent"><i class="bi bi-check2-circle"></i> Revisar y guardar acta</button>
-        </div>
-      </div></div>
-    </div>
-
-    <div class="col-lg-4">
-      {% include "tickets/_historial_cliente.html" with h=historial %}
-      {% if not ticket %}
-      <div class="card">
-        <div class="card-header">Trabajo no programado</div>
-        <div class="card-body small">
-          <p class="mb-2">Use esta acta cuando, durante otra visita o en sitio, el cliente pide un trabajo adicional que se soluciona de inmediato.</p>
-          <dl class="dl-ficha mb-0">
-            <dt>Cliente</dt><dd>{{ empresa.razon_social }}</dd>
-            <dt>Sede</dt><dd>{{ sede|default:"Sin sede específica" }}</dd>
-            {% if sede.direccion %}<dt>Dirección</dt><dd>{{ sede.direccion }}</dd>{% endif %}
-            {% if sede.abonado %}<dt>Abonado</dt><dd class="radicado">{{ sede.abonado }}</dd>{% endif %}
-          </dl>
-          <p class="text-muted-jn mt-3 mb-0"><i class="bi bi-info-circle"></i> No crea ni cambia ningún ticket. El coordinador recibe copia del acta.</p>
-        </div>
-      </div>
-      {% else %}
-      <div class="card">
-        <div class="card-header">Solicitud {{ ticket.radicado }}</div>
-        <div class="card-body small">
-          <div class="fw-semibold mb-1">{{ ticket.asunto }}</div>
-          {% if ticket.falla_display %}<div class="mb-2">{{ ticket.falla_display }}</div>{% endif %}
-          <div style="white-space:pre-line" class="text-muted-jn mb-3">{{ ticket.descripcion|truncatechars:400 }}</div>
-          <dl class="dl-ficha mb-0">
-            {% if ticket.contacto_nombre %}<dt>Contacto en sitio</dt><dd>{{ ticket.contacto_nombre }}{% if ticket.contacto_telefono %} · <a href="tel:{{ ticket.contacto_telefono }}">{{ ticket.contacto_telefono }}</a>{% endif %}</dd>{% endif %}
-            {% if ticket.sede.abonado %}<dt>Abonado</dt><dd class="radicado">{{ ticket.sede.abonado }}</dd>{% endif %}
-          </dl>
-        </div>
-      </div>
-      {% endif %}
-    </div>
-  </div>
-</form>
-<div class="modal fade" id="modal-acta" tabindex="-1" aria-labelledby="titulo-modal-acta" aria-hidden="true">
-  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
-    <div class="modal-content border-warning">
-      <div class="modal-header bg-warning-subtle">
-        <h2 class="modal-title h5" id="titulo-modal-acta"><i class="bi bi-exclamation-triangle-fill text-warning"></i> Revise el acta antes de guardarla</h2>
-        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
-      </div>
-      <div class="modal-body">
-        <p class="fw-semibold mb-2">Una vez firmada y guardada, el acta <u>no se puede modificar</u>. Se envía al cliente y a los correos de copia.</p>
-        <dl class="dl-ficha small mb-2" id="resumen-acta"></dl>
-        <div class="alert alert-danger small py-2 mb-0" id="avisos-acta" hidden></div>
-      </div>
-      <div class="modal-footer">
-        <button type="button" class="btn btn-light" data-bs-dismiss="modal">Revisar antes</button>
-        <button type="button" class="btn btn-accent" id="confirmar-acta"><i class="bi bi-check2-circle"></i> Sí, guardar y enviar el acta</button>
-      </div>
-    </div>
-  </div>
-</div>
-{% endblock %}
-{% block scripts %}
-<script>
-(function () {
-  // Las firmas (recuadros .firma-pad) las maneja static/js/firmas.js
-
-  // --- Equipos intervenidos y materiales utilizados: agregar filas ------------
-  document.querySelectorAll('.agregar-fila').forEach(function (boton) {
-    const prefijo = boton.dataset.prefijo, total = document.getElementById('id_' + prefijo + '-TOTAL_FORMS');
-    boton.addEventListener('click', function () {
-      const n = parseInt(total.value, 10);
-      const html = document.getElementById('plantilla-' + prefijo).innerHTML.replace(/__prefix__/g, n);
-      document.getElementById('lista-' + prefijo).insertAdjacentHTML('beforeend', html);
-      total.value = n + 1;
-    });
-  });
-
-  // --- Traer equipos cargados en la sede a «Equipos intervenidos» -------------
-  const traer = document.getElementById('traer-equipos-sede');
-  if (traer) traer.addEventListener('click', function () {
-    const prefijo = 'equipos', total = document.getElementById('id_equipos-TOTAL_FORMS');
-    const lista = document.getElementById('lista-equipos');
-    const ya = new Set([...lista.querySelectorAll('input[name$="-equipo_instalado"]')].map(function (c) { return c.value; }).filter(Boolean));
-    let traidos = 0;
-    document.querySelectorAll('.equipo-sede:checked').forEach(function (c) {
-      const d = c.dataset;
-      if (ya.has(d.id)) { c.checked = false; return; }
-      // Se reutiliza una fila vacía; si no hay, se agrega una
-      let fila = [...lista.querySelectorAll('.equipo-acta')].find(function (f) {
-        const eq = f.querySelector('input[name$="-equipo"]'); return eq && !eq.value.trim();
-      });
-      if (!fila) {
-        const n = parseInt(total.value, 10);
-        lista.insertAdjacentHTML('beforeend', document.getElementById('plantilla-' + prefijo).innerHTML.replace(/__prefix__/g, n));
-        total.value = n + 1;
-        fila = lista.lastElementChild;
-      }
-      const poner = function (campo, valor) { const x = fila.querySelector('[name$="-' + campo + '"]'); if (x) x.value = valor || ''; };
-      poner('equipo', d.tipo); poner('marca', d.marca); poner('referencia', d.modelo); poner('serial', d.serial);
-      poner('cantidad', '1'); poner('propiedad', d.propiedad); poner('placa', d.placa); poner('equipo_instalado', d.id);
-      if (d.ubicacion) poner('observaciones', 'Ubicación: ' + d.ubicacion + '. ');
-      const marca = fila.querySelector('.marca-hoja-vida'); if (marca) marca.hidden = false;
-      c.checked = false; c.disabled = true; traidos++;
-    });
-    contar();
-    const aviso = document.getElementById('traidos-sede');
-    if (aviso) aviso.textContent = traidos ? traidos + ' equipo(s) agregado(s) abajo: complete qué se hizo y las observaciones.' : 'Marque los equipos que intervino.';
-  });
-
-  // --- Contador en el encabezado de cada lista plegable -----------------------
-  function contar() {
-    document.querySelectorAll('.grupo-equipos').forEach(function (g) {
-      const n = [...g.querySelectorAll('input[name$="-equipo"]')].filter(function (c) { return c.value.trim(); }).length;
-      const b = g.querySelector('.contador-equipos');
-      b.textContent = n; b.hidden = !n;
-    });
-  }
-  document.addEventListener('input', function (ev) { if (ev.target.name && ev.target.name.endsWith('-equipo')) contar(); });
-  contar();
-
-  // --- Ubicación de la visita (si el técnico lo permite) ---------------------
-  const estado = document.getElementById('estado-gps');
-  if (navigator.geolocation) {
-    navigator.geolocation.getCurrentPosition(function (p) {
-      document.getElementById('id_latitud').value = p.coords.latitude.toFixed(7);
-      document.getElementById('id_longitud').value = p.coords.longitude.toFixed(7);
-      estado.innerHTML = '<i class="bi bi-geo-alt-fill text-success"></i> Ubicación de la visita registrada.';
-    }, function () {
-      estado.innerHTML = '<i class="bi bi-geo-alt"></i> No se pudo obtener la ubicación (el acta se guarda igual).';
-    }, { enableHighAccuracy: true, timeout: 15000 });
-  } else {
-    estado.textContent = 'Este dispositivo no comparte la ubicación (el acta se guarda igual).';
-  }
-  // --- Virtual: sin firma del cliente ni ubicación ---------------------------
-  function esVirtual() { return !!document.querySelector('input[name=modalidad][value=virtual]:checked'); }
-  function mostrarModalidad() {
-    const virtual = esVirtual();
-    document.getElementById('nota-virtual').hidden = !virtual;
-    document.getElementById('caja-firma-cliente').hidden = virtual;
-    estado.hidden = virtual;
-  }
-  document.querySelectorAll('input[name=modalidad]').forEach(function (r) { r.addEventListener('change', mostrarModalidad); });
-  mostrarModalidad();
-  // --- Alerta antes de guardar: el acta firmada no se modifica ---------------
-  (function () {
-    const formActa = document.getElementById('form-acta'), caja = document.getElementById('modal-acta');
-    if (!formActa || !caja || !window.bootstrap) return;
-    const modal = new bootstrap.Modal(caja);
-    let confirmado = false;
-    function nombres(prefijo) {
-      return [...formActa.querySelectorAll('input[name^="' + prefijo + '-"][name$="-equipo"]')]
-        .map(function (c) { return c.value.trim(); }).filter(Boolean);
-    }
-    function fila(dl, titulo, valor) {
-      const dt = document.createElement('dt'), dd = document.createElement('dd');
-      dt.textContent = titulo; dd.textContent = valor; dl.append(dt, dd);
-    }
-    formActa.addEventListener('submit', function (ev) {
-      if (confirmado) return;
-      ev.preventDefault();
-      const dl = document.getElementById('resumen-acta'), avisos = [];
-      dl.replaceChildren();
-      const modalidad = formActa.querySelector('input[name=modalidad]:checked');
-      fila(dl, 'Modalidad', modalidad ? modalidad.closest('.form-check').textContent.trim() : 'Sin elegir');
-      const resultado = formActa.querySelector('input[name=resultado]:checked');
-      fila(dl, 'Resultado', resultado ? resultado.closest('.form-check').textContent.trim() : 'Sin elegir');
-      const intervenidos = nombres('equipos'), utilizados = nombres('utilizados'), requeridos = nombres('requeridos');
-      const inventario = [...formActa.querySelectorAll('input[name=usar_activo]:checked')].length
-        + [...formActa.querySelectorAll('input[name^=usar_insumo_]')].filter(function (c) { return parseFloat(c.value) > 0; }).length;
-      fila(dl, 'Equipos intervenidos', intervenidos.length ? intervenidos.join(', ') : 'Ninguno');
-      const retirados = [...formActa.querySelectorAll('select[name^="equipos-"][name$="-accion"]')]
-        .filter(function (s) { return s.value === 'retirado'; }).length;
-      if (retirados) fila(dl, 'Equipos retirados', retirados + ' (de JANOTEC: quedan a su nombre hasta entregarlos en bodega)');
-      fila(dl, 'Materiales y equipos utilizados', (utilizados.length ? utilizados.join(', ') : 'Ninguno')
-        + (inventario ? ' · ' + inventario + ' del inventario (se descuentan)' : ''));
-      fila(dl, 'Materiales y equipos requeridos', requeridos.length ? requeridos.join(', ') + ' (van a la tabla del informe)' : 'Ninguno');
-      const copia = formActa.querySelector('[name=copia_correo]');
-      fila(dl, 'Se envía a', copia && copia.value.trim() ? copia.value.trim() : 'Solo al cliente');
-      const resuelto = formActa.querySelector('[name=marcar_resuelto]');
-      if (resuelto) fila(dl, 'Al guardar', resuelto.checked ? 'El ticket avanza (visita ejecutada)' : 'El ticket queda como está');
-      if (!modalidad) avisos.push('Falta indicar si fue presencial o virtual.');
-      if (!resultado) avisos.push('Falta elegir el resultado.');
-      if (!formActa.querySelector('[name=firma_tecnico]').value) avisos.push('Falta la firma del técnico.');
-      if (!esVirtual() && !formActa.querySelector('[name=firma_cliente]').value) avisos.push('Falta la firma del representante del cliente.');
-      const cajaAvisos = document.getElementById('avisos-acta');
-      cajaAvisos.hidden = !avisos.length;
-      cajaAvisos.textContent = avisos.join(' ');
-      modal.show();
-    });
-    document.getElementById('confirmar-acta').addEventListener('click', function () {
-      if (formActa.dispatchEvent(new Event('acta:confirmada', { cancelable: true })) === false) {
-        modal.hide();
-        return;
-      }
-      if (navigator.onLine === false) {
-        const aviso = document.getElementById('avisos-acta');
-        aviso.hidden = false;
-        aviso.textContent = 'Sin conexión. Puede seguir diligenciando el acta. Intente enviarla cuando vuelva la señal.';
-        return;
-      }
-      confirmado = true;
-      modal.hide();
-      formActa.dispatchEvent(new Event('acta:enviando'));  // el borrador se borra cuando el acta quede guardada
-      formActa.submit();
-    });
-  })();
-})();
-</script>
-{% endblock %}
+{% extends "base.html" %}
+{% load static %}
+{% block titulo %}Acta de soporte · {% if ticket %}{{ ticket.radicado }}{% else %}{{ empresa.razon_social }}{% endif %}{% endblock %}
+{% block head %}<style>
+  .grupo-equipos > button .flecha-grupo { transition: transform .2s; transform: rotate(180deg); }
+  .grupo-equipos > button.collapsed .flecha-grupo { transform: none; }
+  .grupo-equipos > button:not(.collapsed) { background: var(--bs-tertiary-bg); }
+</style>{% endblock %}
+{% block contenido %}
+{% if ticket %}<a href="{{ ticket.get_absolute_url }}" class="small text-decoration-none"><i class="bi bi-arrow-left"></i> {{ ticket.radicado }}</a>
+{% else %}<a href="{% url 'acta_sin_programar' %}?empresa={{ empresa.pk }}" class="small text-decoration-none"><i class="bi bi-arrow-left"></i> Cambiar cliente o sede</a>{% endif %}
+<h1 class="h3 page-title mt-2 mb-1">Acta de soporte, instalación, desinstalación</h1>
+{% if ticket %}<p class="text-muted-jn mb-4">Diligencie el acta al terminar la visita. Queda en el historial de la sede, el cliente la ve en su solicitud y se envía copia a los correos indicados.</p>
+{% else %}<p class="text-muted-jn mb-4"><span class="badge text-bg-warning me-1">Trabajo no programado</span> Deje constancia del trabajo que el cliente pidió y se resolvió en el momento. El acta queda en el historial de la sede y se envía copia a los correos indicados.</p>{% endif %}
+
+<form method="post" enctype="multipart/form-data" novalidate id="form-acta"
+      data-borrador="acta:{{ user.pk }}:{% if ticket %}{{ ticket.radicado }}{% else %}{{ empresa.pk }}-{{ sede.pk|default:0 }}{% endif %}"
+      {% if ticket %}data-campo-acta="{% url 'acta_nueva' ticket.radicado %}" data-campo-version="{{ version_visita }}"
+      data-campo-identificador="{{ identificador_envio }}"{% endif %}{% if form.is_bound %} data-reenviado="1"{% endif %}>
+  {% csrf_token %}
+  {% if form.errors or equipos.total_error_count or utilizados.total_error_count or retirados.total_error_count or requeridos.total_error_count %}
+    <div class="alert alert-warning"><i class="bi bi-exclamation-circle"></i> Revise los campos marcados.
+      {% for e in form.non_field_errors %}<div>{{ e }}</div>{% endfor %}
+      {% for e in equipos.non_form_errors %}<div>{{ e }}</div>{% endfor %}
+      {% for e in utilizados.non_form_errors %}<div>{{ e }}</div>{% endfor %}
+    </div>
+  {% endif %}
+  <div class="row g-4">
+    <div class="col-lg-8">
+      <div class="card mb-4"><div class="card-body p-4">
+        <section class="paso-form">
+          <h2 class="h6 paso-titulo"><span class="paso-num">1</span> Visita</h2>
+          <div class="row">
+            <div class="col-md-4 mb-3"><label class="form-label fw-medium">Cliente</label><div class="form-control bg-light">{{ empresa.razon_social }}</div></div>
+            <div class="col-md-4 mb-3"><label class="form-label fw-medium">Sede</label><div class="form-control bg-light">{{ sede|default:"—" }}</div></div>
+            {% include "tickets/_campo.html" with campo=form.ciudad clase="col-md-4" %}
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-medium">{{ form.modalidad.label }} <span class="text-danger">*</span></label>
+            <div class="d-flex flex-wrap gap-3">{% for op in form.modalidad %}<div class="form-check">{{ op.tag }} <label class="form-check-label" for="{{ op.id_for_label }}">{{ op.choice_label }}</label></div>{% endfor %}</div>
+            <div class="small text-muted-jn" id="nota-virtual" hidden>Virtual: por teléfono, videollamada o acceso remoto. No se pide la firma del cliente ni se registra la ubicación.</div>
+            {% for e in form.modalidad.errors %}<div class="text-danger small mt-1">{{ e }}</div>{% endfor %}
+          </div>
+        </section>
+
+        <section class="paso-form">
+          <h2 class="h6 paso-titulo"><span class="paso-num">2</span> Trabajo realizado</h2>
+          <div class="row">
+            <div class="col-md-6 mb-3">
+              <label class="form-label fw-medium">{{ form.actividad.label }} <span class="text-danger">*</span></label>
+              <div class="d-flex flex-wrap gap-3">{% for op in form.actividad %}<div class="form-check">{{ op.tag }} <label class="form-check-label" for="{{ op.id_for_label }}">{{ op.choice_label }}</label></div>{% endfor %}</div>
+              {% for e in form.actividad.errors %}<div class="text-danger small mt-1">{{ e }}</div>{% endfor %}
+            </div>
+            {% include "tickets/_campo.html" with campo=form.sistema clase="col-md-6" %}
+          </div>
+          {% include "tickets/_campo.html" with campo=form.diagnostico %}
+        </section>
+
+        <section class="paso-form">
+          <h2 class="h6 paso-titulo"><span class="paso-num">3</span> Relación de equipos y materiales</h2>
+          <p class="small text-muted-jn mb-2">Toque la lista que necesite para abrirla; las demás quedan cerradas.</p>
+          {# Tres listas plegables: el técnico abre solo la que necesita #}
+          <div class="equipos-acta-grupos">
+          {% for clave, fs, titulo, icono, ayuda in grupos_equipos %}
+            <div class="border rounded mb-2 grupo-equipos" data-prefijo="{{ fs.prefix }}">
+              <button type="button" class="btn w-100 text-start d-flex align-items-center gap-2 py-3 px-3{% if not fs.abierto %} collapsed{% endif %}"
+                      data-bs-toggle="collapse" data-bs-target="#grupo-{{ fs.prefix }}" aria-expanded="{% if fs.abierto %}true{% else %}false{% endif %}" aria-controls="grupo-{{ fs.prefix }}">
+                <span class="badge rounded-pill text-bg-secondary">{{ forloop.counter }}</span>
+                <i class="bi {{ icono }}"></i> <span class="fw-semibold">{{ titulo }}</span>
+                <span class="badge text-bg-primary ms-auto contador-equipos" hidden>0</span>
+                <i class="bi bi-chevron-down ms-2 flecha-grupo"></i>
+              </button>
+              <div class="collapse{% if fs.abierto %} show{% endif %}" id="grupo-{{ fs.prefix }}">
+                <div class="px-3 pb-3">
+                  <p class="small text-muted-jn mb-2">{{ ayuda|safe }}</p>
+                  {% if clave == "intervenido" and equipos_sede %}{% include "tickets/_acta_equipos_sede.html" %}{% endif %}
+                  {% if clave == "utilizado" %}{% if propuesta_material %}{% include "tickets/_acta_material_propuesta.html" %}{% endif %}{% include "inventario/_acta_materiales.html" %}{% endif %}
+                  {{ fs.management_form }}
+                  {% for e in fs.non_form_errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+                  <div id="lista-{{ fs.prefix }}"{% if clave == "utilizado" %} class="mt-3"{% endif %}>
+                    {% for f in fs %}{% include "tickets/_equipo_acta.html" %}{% endfor %}
+                  </div>
+                  <template id="plantilla-{{ fs.prefix }}">{% with f=fs.empty_form %}{% include "tickets/_equipo_acta.html" %}{% endwith %}</template>
+                  <button type="button" class="btn btn-outline-primary btn-sm agregar-fila" data-prefijo="{{ fs.prefix }}"><i class="bi bi-plus-lg"></i> {{ fs.boton }}</button>
+                </div>
+              </div>
+            </div>
+          {% endfor %}
+          </div>
+        </section>
+
+        <section class="paso-form">
+          <h2 class="h6 paso-titulo"><span class="paso-num">4</span> Resultado</h2>
+          <div class="mb-3">
+            <label class="form-label fw-medium">{{ form.resultado.label }} <span class="text-danger">*</span></label>
+            <div class="d-flex flex-wrap gap-3">{% for op in form.resultado %}<div class="form-check">{{ op.tag }} <label class="form-check-label" for="{{ op.id_for_label }}">{{ op.choice_label }}</label></div>{% endfor %}</div>
+            {% for e in form.resultado.errors %}<div class="text-danger small mt-1">{{ e }}</div>{% endfor %}
+          </div>
+          {% include "tickets/_campo.html" with campo=form.observaciones %}
+          <div class="row g-3">
+            <div class="col-md-6">{% include "tickets/_campo.html" with campo=form.evidencias_proceso %}</div>
+            <div class="col-md-6">{% include "tickets/_campo.html" with campo=form.evidencias_resultado %}</div>
+          </div>
+        </section>
+
+        <section class="paso-form">
+          <h2 class="h6 paso-titulo"><span class="paso-num">5</span> Asistentes y firmas</h2>
+          <div class="row g-3">
+            <div class="col-md-6">
+              <div class="firma-bloque">
+                <div class="fw-semibold">{{ user.get_full_name|default:user.username }}</div>
+                <div class="small text-muted-jn mb-2">Técnico</div>
+                {% include "tickets/_campo.html" with campo=form.cargo_tecnico %}
+                {% include "tickets/_firma.html" with campo=form.firma_tecnico titulo="Firma del técnico" obligatoria=True %}
+              </div>
+            </div>
+            <div class="col-md-6">
+              <div class="firma-bloque">
+                <div class="fw-semibold">Representante del cliente</div>
+                <div class="small text-muted-jn mb-2">Quien recibe el servicio</div>
+                {% include "tickets/_campo.html" with campo=form.recibio %}
+                {% include "tickets/_campo.html" with campo=form.cargo_recibio %}
+                <div id="caja-firma-cliente">{% include "tickets/_firma.html" with campo=form.firma_cliente titulo="Firma del representante del cliente" obligatoria=True %}</div>
+              </div>
+            </div>
+            <div class="col-12">
+              <details class="firma-bloque" {% if form.acompanante_nombre.value %}open{% endif %}>
+                <summary class="fw-semibold">Agregar técnico encargado 2 (otro técnico que asistió)</summary>
+                <div class="row mt-2">
+                  {% include "tickets/_campo.html" with campo=form.acompanante_nombre clase="col-md-6" %}
+                  {% include "tickets/_campo.html" with campo=form.acompanante_cargo clase="col-md-6" %}
+                </div>
+                {% include "tickets/_firma.html" with campo=form.firma_acompanante titulo="Firma del técnico encargado 2" %}
+              </details>
+            </div>
+          </div>
+        </section>
+
+        <section class="paso-form oportunidad-acta">
+          <h2 class="h6 paso-titulo"><span class="paso-num">6</span> ¿Detectó otra necesidad u oportunidad? <span class="small fw-normal text-muted-jn">(opcional · interno)</span></h2>
+          <p class="small text-muted-jn mt-n1"><i class="bi bi-lock"></i> El cliente no ve esta sección. Llega al área comercial: «una venta jala otra».</p>
+          <div class="opciones-servicio mb-3">
+            {% for op in form.oportunidad_servicios %}
+              <label class="opcion-servicio" for="{{ op.id_for_label }}">{{ op.tag }} {{ op.choice_label }}</label>
+            {% endfor %}
+          </div>
+          {% include "tickets/_campo.html" with campo=form.oportunidad_nota %}
+        </section>
+
+        <section class="paso-form">
+          <h2 class="h6 paso-titulo"><span class="paso-num">7</span> Envío</h2>
+          {% include "tickets/_campo.html" with campo=form.copia_correo %}
+          {% if not ticket %}
+          {% elif ticket.ficha.etapa == 'levantamiento' %}
+            <div class="alert alert-info small py-2"><i class="bi bi-info-circle"></i> Visita de levantamiento: después de guardar el acta, diligencie el <b>informe del requerimiento</b> (qué necesita el cliente y los materiales y equipos). Con ese informe el ticket pasa al área Administrativa para la propuesta.</div>
+          {% else %}{% include "tickets/_campo.html" with campo=form.marcar_resuelto %}{% endif %}
+          {{ form.latitud }}{{ form.longitud }}
+          <div class="small text-muted-jn" id="estado-gps"><i class="bi bi-geo-alt"></i> Obteniendo la ubicación de la visita…</div>
+        </section>
+
+        <div class="small text-muted-jn text-end mb-2" id="estado-borrador"><i class="bi bi-phone"></i> Lo que diligencie se guarda solo en este dispositivo: si sale (una llamada, otra aplicación) no se pierde.</div>
+        <div class="d-flex justify-content-end gap-2">
+          <a href="{% if ticket %}{{ ticket.get_absolute_url }}{% else %}{% url 'actas_lista' %}{% endif %}" class="btn btn-light">Cancelar</a>
+          <button class="btn btn-accent"><i class="bi bi-check2-circle"></i> Revisar y guardar acta</button>
+        </div>
+      </div></div>
+    </div>
+
+    <div class="col-lg-4">
+      {% include "tickets/_historial_cliente.html" with h=historial %}
+      {% if not ticket %}
+      <div class="card">
+        <div class="card-header">Trabajo no programado</div>
+        <div class="card-body small">
+          <p class="mb-2">Use esta acta cuando, durante otra visita o en sitio, el cliente pide un trabajo adicional que se soluciona de inmediato.</p>
+          <dl class="dl-ficha mb-0">
+            <dt>Cliente</dt><dd>{{ empresa.razon_social }}</dd>
+            <dt>Sede</dt><dd>{{ sede|default:"Sin sede específica" }}</dd>
+            {% if sede.direccion %}<dt>Dirección</dt><dd>{{ sede.direccion }}</dd>{% endif %}
+            {% if sede.abonado %}<dt>Abonado</dt><dd class="radicado">{{ sede.abonado }}</dd>{% endif %}
+          </dl>
+          <p class="text-muted-jn mt-3 mb-0"><i class="bi bi-info-circle"></i> No crea ni cambia ningún ticket. El coordinador recibe copia del acta.</p>
+        </div>
+      </div>
+      {% else %}
+      <div class="card">
+        <div class="card-header">Solicitud {{ ticket.radicado }}</div>
+        <div class="card-body small">
+          <div class="fw-semibold mb-1">{{ ticket.asunto }}</div>
+          {% if ticket.falla_display %}<div class="mb-2">{{ ticket.falla_display }}</div>{% endif %}
+          <div style="white-space:pre-line" class="text-muted-jn mb-3">{{ ticket.descripcion|truncatechars:400 }}</div>
+          <dl class="dl-ficha mb-0">
+            {% if ticket.contacto_nombre %}<dt>Contacto en sitio</dt><dd>{{ ticket.contacto_nombre }}{% if ticket.contacto_telefono %} · <a href="tel:{{ ticket.contacto_telefono }}">{{ ticket.contacto_telefono }}</a>{% endif %}</dd>{% endif %}
+            {% if ticket.sede.abonado %}<dt>Abonado</dt><dd class="radicado">{{ ticket.sede.abonado }}</dd>{% endif %}
+          </dl>
+        </div>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</form>
+<div class="modal fade" id="modal-acta" tabindex="-1" aria-labelledby="titulo-modal-acta" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content border-warning">
+      <div class="modal-header bg-warning-subtle">
+        <h2 class="modal-title h5" id="titulo-modal-acta"><i class="bi bi-exclamation-triangle-fill text-warning"></i> Revise el acta antes de guardarla</h2>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+      </div>
+      <div class="modal-body">
+        <p class="fw-semibold mb-2">Una vez firmada y guardada, el acta <u>no se puede modificar</u>. Se envía al cliente y a los correos de copia.</p>
+        <dl class="dl-ficha small mb-2" id="resumen-acta"></dl>
+        <div class="alert alert-danger small py-2 mb-0" id="avisos-acta" hidden></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-light" data-bs-dismiss="modal">Revisar antes</button>
+        <button type="button" class="btn btn-accent" id="confirmar-acta"><i class="bi bi-check2-circle"></i> Sí, guardar y enviar el acta</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  // Las firmas (recuadros .firma-pad) las maneja static/js/firmas.js
+
+  // --- Equipos intervenidos y materiales utilizados: agregar filas ------------
+  document.querySelectorAll('.agregar-fila').forEach(function (boton) {
+    const prefijo = boton.dataset.prefijo, total = document.getElementById('id_' + prefijo + '-TOTAL_FORMS');
+    boton.addEventListener('click', function () {
+      const n = parseInt(total.value, 10);
+      const html = document.getElementById('plantilla-' + prefijo).innerHTML.replace(/__prefix__/g, n);
+      document.getElementById('lista-' + prefijo).insertAdjacentHTML('beforeend', html);
+      total.value = n + 1;
+    });
+  });
+
+  // --- Quitar una fila puesta por error: se vacía (así no se guarda) y se oculta ---
+  document.addEventListener('click', function (ev) {
+    const boton = ev.target.closest('.quitar-fila');
+    if (!boton) return;
+    const fila = boton.closest('.equipo-acta');
+    const nombre = (fila.querySelector('input[name$="-equipo"]') || {}).value || 'este equipo';
+    if (!confirm('¿Quitar «' + nombre.trim() + '» del acta?')) return;
+    fila.querySelectorAll('input, textarea, select').forEach(function (c) {
+      if (c.name && /-(TOTAL|INITIAL|MIN_NUM|MAX_NUM)_FORMS$/.test(c.name)) return;
+      if (c.type === 'checkbox' || c.type === 'radio') c.checked = c.defaultChecked;
+      else if (c.tagName === 'SELECT') c.value = /-accion$/.test(c.name) ? 'revisado' : (c.options[0] || {}).value || '';
+      else c.value = '';
+    });
+    fila.hidden = true;
+  });
+
+  // --- Traer equipos cargados en la sede a «Equipos intervenidos» -------------
+  const traer = document.getElementById('traer-equipos-sede');
+  if (traer) traer.addEventListener('click', function () {
+    const prefijo = 'equipos', total = document.getElementById('id_equipos-TOTAL_FORMS');
+    const lista = document.getElementById('lista-equipos');
+    const ya = new Set([...lista.querySelectorAll('input[name$="-equipo_instalado"]')].map(function (c) { return c.value; }).filter(Boolean));
+    let traidos = 0;
+    document.querySelectorAll('.equipo-sede:checked').forEach(function (c) {
+      const d = c.dataset;
+      if (ya.has(d.id)) { c.checked = false; return; }
+      // Se reutiliza una fila vacía; si no hay, se agrega una
+      let fila = [...lista.querySelectorAll('.equipo-acta')].find(function (f) {
+        const eq = f.querySelector('input[name$="-equipo"]'); return eq && !eq.value.trim();
+      });
+      if (!fila) {
+        const n = parseInt(total.value, 10);
+        lista.insertAdjacentHTML('beforeend', document.getElementById('plantilla-' + prefijo).innerHTML.replace(/__prefix__/g, n));
+        total.value = n + 1;
+        fila = lista.lastElementChild;
+      }
+      const poner = function (campo, valor) { const x = fila.querySelector('[name$="-' + campo + '"]'); if (x) x.value = valor || ''; };
+      poner('equipo', d.tipo); poner('marca', d.marca); poner('referencia', d.modelo); poner('serial', d.serial);
+      poner('cantidad', '1'); poner('propiedad', d.propiedad); poner('placa', d.placa); poner('equipo_instalado', d.id);
+      if (d.ubicacion) poner('observaciones', 'Ubicación: ' + d.ubicacion + '. ');
+      const marca = fila.querySelector('.marca-hoja-vida'); if (marca) marca.hidden = false;
+      c.checked = false; c.disabled = true; traidos++;
+    });
+    contar();
+    const aviso = document.getElementById('traidos-sede');
+    if (aviso) aviso.textContent = traidos ? traidos + ' equipo(s) agregado(s) abajo: complete qué se hizo y las observaciones.' : 'Marque los equipos que intervino.';
+  });
+
+  // --- Contador en el encabezado de cada lista plegable -----------------------
+  function contar() {
+    document.querySelectorAll('.grupo-equipos').forEach(function (g) {
+      const n = [...g.querySelectorAll('input[name$="-equipo"]')].filter(function (c) { return c.value.trim(); }).length;
+      const b = g.querySelector('.contador-equipos');
+      b.textContent = n; b.hidden = !n;
+    });
+  }
+  document.addEventListener('input', function (ev) { if (ev.target.name && ev.target.name.endsWith('-equipo')) contar(); });
+  contar();
+
+  // --- Ubicación de la visita (si el técnico lo permite) ---------------------
+  const estado = document.getElementById('estado-gps');
+  if (navigator.geolocation) {
+    navigator.geolocation.getCurrentPosition(function (p) {
+      document.getElementById('id_latitud').value = p.coords.latitude.toFixed(7);
+      document.getElementById('id_longitud').value = p.coords.longitude.toFixed(7);
+      estado.innerHTML = '<i class="bi bi-geo-alt-fill text-success"></i> Ubicación de la visita registrada.';
+    }, function () {
+      estado.innerHTML = '<i class="bi bi-geo-alt"></i> No se pudo obtener la ubicación (el acta se guarda igual).';
+    }, { enableHighAccuracy: true, timeout: 15000 });
+  } else {
+    estado.textContent = 'Este dispositivo no comparte la ubicación (el acta se guarda igual).';
+  }
+  // --- Virtual: sin firma del cliente ni ubicación ---------------------------
+  function esVirtual() { return !!document.querySelector('input[name=modalidad][value=virtual]:checked'); }
+  function mostrarModalidad() {
+    const virtual = esVirtual();
+    document.getElementById('nota-virtual').hidden = !virtual;
+    document.getElementById('caja-firma-cliente').hidden = virtual;
+    estado.hidden = virtual;
+  }
+  document.querySelectorAll('input[name=modalidad]').forEach(function (r) { r.addEventListener('change', mostrarModalidad); });
+  mostrarModalidad();
+  // --- Alerta antes de guardar: el acta firmada no se modifica ---------------
+  (function () {
+    const formActa = document.getElementById('form-acta'), caja = document.getElementById('modal-acta');
+    if (!formActa || !caja || !window.bootstrap) return;
+    const modal = new bootstrap.Modal(caja);
+    let confirmado = false;
+    function nombres(prefijo) {
+      return [...formActa.querySelectorAll('input[name^="' + prefijo + '-"][name$="-equipo"]')]
+        .map(function (c) { return c.value.trim(); }).filter(Boolean);
+    }
+    function fila(dl, titulo, valor) {
+      const dt = document.createElement('dt'), dd = document.createElement('dd');
+      dt.textContent = titulo; dd.textContent = valor; dl.append(dt, dd);
+    }
+    formActa.addEventListener('submit', function (ev) {
+      if (confirmado) return;
+      ev.preventDefault();
+      const dl = document.getElementById('resumen-acta'), avisos = [];
+      dl.replaceChildren();
+      const modalidad = formActa.querySelector('input[name=modalidad]:checked');
+      fila(dl, 'Modalidad', modalidad ? modalidad.closest('.form-check').textContent.trim() : 'Sin elegir');
+      const resultado = formActa.querySelector('input[name=resultado]:checked');
+      fila(dl, 'Resultado', resultado ? resultado.closest('.form-check').textContent.trim() : 'Sin elegir');
+      const intervenidos = nombres('equipos'), utilizados = nombres('utilizados'), requeridos = nombres('requeridos');
+      const inventario = [...formActa.querySelectorAll('input[name=usar_activo]:checked')].length
+        + [...formActa.querySelectorAll('input[name^=usar_insumo_]')].filter(function (c) { return parseFloat(c.value) > 0; }).length;
+      fila(dl, 'Equipos intervenidos', intervenidos.length ? intervenidos.join(', ') : 'Ninguno');
+      const retirados = [...formActa.querySelectorAll('select[name^="equipos-"][name$="-accion"]')]
+        .filter(function (s) { return s.value === 'retirado'; }).length;
+      if (retirados) fila(dl, 'Equipos retirados', retirados + ' (de JANOTEC: quedan a su nombre hasta entregarlos en bodega)');
+      fila(dl, 'Materiales y equipos utilizados', (utilizados.length ? utilizados.join(', ') : 'Ninguno')
+        + (inventario ? ' · ' + inventario + ' del inventario (se descuentan)' : ''));
+      fila(dl, 'Materiales y equipos requeridos', requeridos.length ? requeridos.join(', ') + ' (van a la tabla del informe)' : 'Ninguno');
+      const copia = formActa.querySelector('[name=copia_correo]');
+      fila(dl, 'Se envía a', copia && copia.value.trim() ? copia.value.trim() : 'Solo al cliente');
+      const resuelto = formActa.querySelector('[name=marcar_resuelto]');
+      if (resuelto) fila(dl, 'Al guardar', resuelto.checked ? 'El ticket avanza (visita ejecutada)' : 'El ticket queda como está');
+      if (!modalidad) avisos.push('Falta indicar si fue presencial o virtual.');
+      if (!resultado) avisos.push('Falta elegir el resultado.');
+      if (!formActa.querySelector('[name=firma_tecnico]').value) avisos.push('Falta la firma del técnico.');
+      if (!esVirtual() && !formActa.querySelector('[name=firma_cliente]').value) avisos.push('Falta la firma del representante del cliente.');
+      const cajaAvisos = document.getElementById('avisos-acta');
+      cajaAvisos.hidden = !avisos.length;
+      cajaAvisos.textContent = avisos.join(' ');
+      modal.show();
+    });
+    document.getElementById('confirmar-acta').addEventListener('click', function () {
+      if (formActa.dispatchEvent(new Event('acta:confirmada', { cancelable: true })) === false) {
+        modal.hide();
+        return;
+      }
+      if (navigator.onLine === false) {
+        const aviso = document.getElementById('avisos-acta');
+        aviso.hidden = false;
+        aviso.textContent = 'Sin conexión. Puede seguir diligenciando el acta. Intente enviarla cuando vuelva la señal.';
+        return;
+      }
+      confirmado = true;
+      modal.hide();
+      formActa.dispatchEvent(new Event('acta:enviando'));  // el borrador se borra cuando el acta quede guardada
+      formActa.submit();
+    });
+  })();
+})();
+</script>
+{% endblock %}

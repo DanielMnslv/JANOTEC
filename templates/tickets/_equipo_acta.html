@@ -1,24 +1,25 @@
-<div class="equipo-acta">
-  {% if f.equipo_instalado %}{{ f.equipo_instalado }}<div class="small text-success mb-1 marca-hoja-vida"{% if not f.equipo_instalado.value %} hidden{% endif %}><i class="bi bi-journal-check"></i> Equipo de la hoja de vida de la sede: la visita queda en su historial.</div>{% endif %}
-  {% for e in f.non_field_errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
-  <div class="row">
-    {% include "tickets/_campo.html" with campo=f.equipo clase="col-md-4" %}
-    {% include "tickets/_campo.html" with campo=f.marca clase="col-md-2" %}
-    {% include "tickets/_campo.html" with campo=f.referencia clase="col-md-2" %}
-    {% include "tickets/_campo.html" with campo=f.serial clase="col-md-2" %}
-    {% include "tickets/_campo.html" with campo=f.cantidad clase="col-md-2" %}
-  </div>
-  {% if f.ubicacion %}<div class="row">
-    {% include "tickets/_campo.html" with campo=f.sistema_equipo clase="col-md-4" %}
-    {% include "tickets/_campo.html" with campo=f.ubicacion clase="col-md-5" %}
-    {% include "tickets/_campo.html" with campo=f.estado_equipo clase="col-md-3" %}
-  </div>
-  <div class="row">{% include "tickets/_campo.html" with campo=f.propiedad clase="col-md-5" %}</div>{% endif %}
-  {% if f.accion %}<div class="row">{% include "tickets/_campo.html" with campo=f.accion clase="col-md-5" %}</div>{% endif %}
-  {% if f.propiedad and not f.ubicacion %}<div class="row">
-    {% include "tickets/_campo.html" with campo=f.propiedad clase="col-md-7" %}
-    {% include "tickets/_campo.html" with campo=f.placa clase="col-md-5" %}
-  </div>{% endif %}
-  {% include "tickets/_campo.html" with campo=f.observaciones %}
-  {% include "tickets/_campo.html" with campo=f.fotos %}
-</div>
+<div class="equipo-acta">
+  <div class="text-end"><button type="button" class="btn btn-link btn-sm text-danger p-0 quitar-fila" title="Quitar este equipo del acta"><i class="bi bi-trash3"></i> Quitar</button></div>
+  {% if f.equipo_instalado %}{{ f.equipo_instalado }}<div class="small text-success mb-1 marca-hoja-vida"{% if not f.equipo_instalado.value %} hidden{% endif %}><i class="bi bi-journal-check"></i> Equipo de la hoja de vida de la sede: la visita queda en su historial.</div>{% endif %}
+  {% for e in f.non_field_errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+  <div class="row">
+    {% include "tickets/_campo.html" with campo=f.equipo clase="col-md-4" %}
+    {% include "tickets/_campo.html" with campo=f.marca clase="col-md-2" %}
+    {% include "tickets/_campo.html" with campo=f.referencia clase="col-md-2" %}
+    {% include "tickets/_campo.html" with campo=f.serial clase="col-md-2" %}
+    {% include "tickets/_campo.html" with campo=f.cantidad clase="col-md-2" %}
+  </div>
+  {% if f.ubicacion %}<div class="row">
+    {% include "tickets/_campo.html" with campo=f.sistema_equipo clase="col-md-4" %}
+    {% include "tickets/_campo.html" with campo=f.ubicacion clase="col-md-5" %}
+    {% include "tickets/_campo.html" with campo=f.estado_equipo clase="col-md-3" %}
+  </div>
+  <div class="row">{% include "tickets/_campo.html" with campo=f.propiedad clase="col-md-5" %}</div>{% endif %}
+  {% if f.accion %}<div class="row">{% include "tickets/_campo.html" with campo=f.accion clase="col-md-5" %}</div>{% endif %}
+  {% if f.propiedad and not f.ubicacion %}<div class="row">
+    {% include "tickets/_campo.html" with campo=f.propiedad clase="col-md-7" %}
+    {% include "tickets/_campo.html" with campo=f.placa clase="col-md-5" %}
+  </div>{% endif %}
+  {% include "tickets/_campo.html" with campo=f.observaciones %}
+  {% include "tickets/_campo.html" with campo=f.fotos %}
+</div>
