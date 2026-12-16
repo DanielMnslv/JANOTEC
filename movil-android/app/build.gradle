@@ -1,0 +1,55 @@
+plugins {
+    id 'com.android.application' version '8.5.2'
+}
+
+// Firma de la versión de entrega: la llave vive FUERA del repositorio (carpeta firma-android junto al repo,
+// o la ruta en -PfirmaJanotec=...\keystore.properties). Sin ella solo se compila la versión de prueba.
+def firmaArchivo = file(project.findProperty('firmaJanotec') ?: "${rootDir}/../../firma-android/keystore.properties")
+def firma = new Properties()
+if (firmaArchivo.exists()) firmaArchivo.withInputStream { firma.load(it) }
+
+android {
+    namespace 'com.janotec.tecnicos'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.janotec.tecnicos'
+        minSdk 26
+        targetSdk 35
+        versionCode 2
+        versionName '0.2.0'
+        testInstrumentationRunner 'com.janotec.tecnicos.PendingActasCheck'
+        buildConfigField 'String', 'API_BASE', '"https://app.janotec.app"'
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    signingConfigs {
+        entrega {
+            if (firmaArchivo.exists()) {
+                storeFile new File(firmaArchivo.parentFile, firma['storeFile'])
+                storePassword firma['storePassword']
+                keyAlias firma['keyAlias']
+                keyPassword firma['keyPassword']
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (firmaArchivo.exists()) signingConfig signingConfigs.entrega
+        }
+        debug {
+            // Solo para pruebas: gradlew assembleDebug -PapiBase=http://127.0.0.1:8077 (con adb reverse).
+            buildConfigField 'String', 'API_BASE', "\"${project.findProperty('apiBase') ?: 'https://app.janotec.app'}\""
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

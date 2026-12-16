@@ -156,12 +156,116 @@ def _datos_horas(reporte):
         "fin": reporte.hora_llegada.strftime("%H:%M") if reporte.hora_llegada else "",
         "duracion": reporte.duracion,
         "estado": reporte.get_validacion_display(),
+        "abierto": reporte.abierto,
+        "envio": str(reporte.envio_movil or ""),
+        "con_ubicacion": reporte.lat_salida is not None and (reporte.abierto or reporte.lat_llegada is not None),
     }
 
 
 def _horas_propias(usuario, hoy):
-    reportes = ReporteHorasExtra.objects.filter(colaborador=usuario, fecha__year=hoy.year, fecha__month=hoy.month)
+    """Las horas del mes y las que siguen abiertas (aunque hayan empezado el mes anterior), para registrar su fin."""
+    reportes = ReporteHorasExtra.objects.filter(colaborador=usuario).filter(
+        Q(fecha__year=hoy.year, fecha__month=hoy.month) | Q(hora_llegada__isnull=True))
     return [_datos_horas(reporte) for reporte in reportes]
+
+
+# Un momento tomado en el celular y enviado en menos de este tiempo cuenta como registrado «en el momento»
+# (hora del servidor); si llegó después (el celular estaba sin señal), queda como tardío con la hora del celular.
+ESPERA_EN_EL_MOMENTO = timedelta(minutes=10)
+
+
+class HoraCelularAdelantada(ValueError):
+    """El reloj del celular va más de 10 minutos adelante del servidor."""
+
+
+def _hora_del_celular(texto, ahora):
+    """(en_el_momento, fecha_hora local) del momento que tomó el celular; ValueError si no es una hora válida."""
+    from datetime import datetime
+
+    capturado = datetime.fromisoformat(texto)
+    if timezone.is_naive(capturado):
+        capturado = timezone.make_aware(capturado)
+    capturado = timezone.localtime(capturado).replace(second=0, microsecond=0)
+    if capturado - ahora > ESPERA_EN_EL_MOMENTO:
+        raise HoraCelularAdelantada("La hora del celular está adelantada; corrígela en los ajustes del teléfono.")
+    if ahora - capturado <= ESPERA_EN_EL_MOMENTO:
+        return True, ahora.replace(second=0, microsecond=0)
+    return False, capturado
+
+
+def _momento_movil(request):
+    """Inicio o fin de horas extras tomado en el celular con foto y ubicación (como en la web «en el momento»).
+
+    Campos (multipart): ``momento`` («inicio» o «fin»), ``envio`` (UUID del inicio, para no duplicar reintentos),
+    ``capturado`` (fecha y hora ISO del celular), ``foto``, ``lat``/``lon``/``precision`` y, según el momento,
+    ``rol`` y ``cliente`` (inicio) o ``inicio`` (UUID del inicio) / ``reporte`` (id del inicio hecho en la web).
+    Si el celular lo envía más de 10 minutos después (sin señal), se guarda con la hora del celular como tardío y
+    con el motivo automático; así queda por validar en vez de verificado."""
+    datos = request.POST
+    momento = datos.get("momento")
+    ahora = timezone.localtime()
+    try:
+        envio = UUID(datos.get("envio", ""))
+        en_el_momento, cuando = _hora_del_celular(datos.get("capturado", ""), ahora)
+    except HoraCelularAdelantada as error:
+        return JsonResponse({"error": str(error)}, status=422)
+    except ValueError:
+        return JsonResponse({"error": "Los datos de horas extras no tienen un formato válido."}, status=400)
+    if momento not in ("inicio", "fin"):
+        return JsonResponse({"error": "Indica si es el inicio o el fin de las horas extras."}, status=400)
+    ubicacion = horas_validacion.leer_ubicacion(datos)
+    motivo = (f"Registrado sin señal en el celular a las {cuando:%H:%M} del {cuando:%d/%m/%Y}; "
+              f"llegó a JANOTEC a las {ahora:%H:%M}.")
+    columna = "salida" if momento == "inicio" else "llegada"
+    archivos = {f"evidencia_{columna}": request.FILES["foto"]} if "foto" in request.FILES else {}
+    with transaction.atomic():
+        get_user_model().objects.select_for_update().get(pk=request.user.pk)
+        if momento == "inicio":
+            existente = ReporteHorasExtra.objects.filter(envio_movil=envio).first()
+            if existente:
+                if existente.colaborador_id != request.user.pk:
+                    return JsonResponse({"error": "El identificador pertenece a otro reporte."}, status=409)
+                return JsonResponse(_datos_horas(existente))
+            campos = {"rol": datos.get("rol", ""), "cliente": datos.get("cliente", "")}
+            if not en_el_momento:
+                campos.update(fecha=cuando.date().isoformat(), hora_salida=cuando.strftime("%H:%M"), motivo=motivo)
+            form = ReporteHorasExtraForm(campos, archivos, usuario=request.user, tardio=not en_el_momento)
+            if "colaborador" in form.fields:  # quien gestiona las horas registra aquí solo las suyas
+                del form.fields["colaborador"]
+            if not form.is_valid():
+                return JsonResponse({"error": "Revisa el inicio de las horas extras.", "campos": form.errors}, status=422)
+            reporte = form.save(commit=False)
+            reporte.colaborador = reporte.registrado_por = request.user
+            reporte.envio_movil = envio
+            if en_el_momento:
+                reporte.fecha, reporte.hora_salida = cuando.date(), cuando.time()
+            else:
+                reporte.salida_tardia, reporte.motivo_salida = True, motivo
+        else:
+            numero = datos.get("reporte", "")
+            if numero and not numero.isdigit():
+                reporte = None
+            else:  # el inicio hecho en la web llega por su número; el del celular, por su identificador
+                filtro = Q(pk=int(numero)) if numero else Q(envio_movil=envio)
+                reporte = ReporteHorasExtra.objects.filter(filtro, colaborador=request.user).first()
+            if reporte is None:
+                return JsonResponse({"error": "No se encontró el inicio de estas horas extras."}, status=409)
+            if not reporte.abierto:  # reintento de un fin que ya llegó
+                return JsonResponse(_datos_horas(reporte))
+            campos = {} if en_el_momento else {"hora_llegada": cuando.strftime("%H:%M"), "motivo": motivo}
+            form = CierreHorasExtraForm(campos, archivos, instance=reporte, tardio=not en_el_momento)
+            if not form.is_valid():
+                return JsonResponse({"error": "Revisa el fin de las horas extras.", "campos": form.errors}, status=422)
+            reporte = form.save(commit=False)
+            reporte.cerrado_en, reporte.cerrado_por = timezone.now(), request.user
+            if en_el_momento:
+                reporte.hora_llegada = cuando.time()
+            else:
+                reporte.llegada_tardia, reporte.motivo_llegada = True, motivo
+        horas_validacion.registrar_ubicacion(reporte, columna, ubicacion)
+        horas_validacion.actualizar_estado(reporte)
+        reporte.save()
+        return JsonResponse(_datos_horas(reporte))
 
 
 @never_cache
@@ -175,6 +279,8 @@ def horas_extras(request):
         return JsonResponse({"horas_extras": _horas_propias(request.user, timezone.localdate())})
     if request.session.get("actuar_como_original"):
         return JsonResponse({"error": "Usa tu propia cuenta para registrar tus horas."}, status=403)
+    if request.content_type == "multipart/form-data":  # inicio o fin en el momento, con foto y ubicación
+        return _momento_movil(request)
     try:
         datos = json.loads(request.body)
         if not isinstance(datos, dict) or not all(isinstance(v, str) for v in datos.values()):

@@ -1,0 +1,6 @@
+<ul class="nav nav-pills small mb-3">
+  <li class="nav-item"><a class="nav-link {% if pestana == 'preguntar' %}active{% endif %}" href="{% url 'asistente:inicio' %}?pestana=preguntar"><i class="bi bi-chat-dots"></i> Preguntar</a></li>
+  <li class="nav-item"><a class="nav-link {% if pestana == 'alertas' %}active{% endif %}" href="{% url 'asistente:inicio' %}?pestana=alertas"><i class="bi bi-exclamation-triangle"></i> Alertas</a></li>
+  <li class="nav-item"><a class="nav-link {% if pestana == 'informes' %}active{% endif %}" href="{% url 'asistente:inicio' %}?pestana=informes"><i class="bi bi-clipboard-data"></i> Informes de mejora</a></li>
+  <li class="nav-item"><a class="nav-link {% if pestana == 'aprendido' %}active{% endif %}" href="{% url 'asistente:inicio' %}?pestana=aprendido"><i class="bi bi-mortarboard"></i> Lo aprendido</a></li>
+</ul>

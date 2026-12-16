@@ -1306,7 +1306,9 @@ def _diligenciar_acta(request, empresa, sede, ticket=None, envio_campo=None):
         return redirect(acta)
 
     if envio_campo:
-        errores = [texto for textos in form.errors.values() for texto in textos] + material_errores
+        # Con el nombre del campo, para que el técnico sepa en la app qué le falta
+        errores = [f"{form.fields[campo].label}: {texto}" if campo in form.fields else texto
+                   for campo, textos in form.errors.items() for texto in textos] + material_errores
         for grupo in (equipos, utilizados, retirados, requeridos, existentes):
             if grupo.is_bound:
                 errores.extend(str(error) for error in grupo.non_form_errors())
