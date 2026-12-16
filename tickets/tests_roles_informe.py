@@ -124,3 +124,22 @@ class MigracionJorgeTests(BaseTickets):
         self.assertFalse(jorge.is_staff)
         self.assertTrue(jorge.es_supervisor)
         self.assertFalse(jorge.revisa_informes)
+
+
+class ReabrirParaInformeTests(BaseTickets):
+    def test_cerrado_con_acta_se_reabre_en_informe(self):
+        from django.utils import timezone
+
+        from .models import ActaSoporte
+        ticket = self.crear_ticket(sede=self.sede_a, estado=E.CERRADO, asignado_a=self.agente)
+        ActaSoporte.objects.create(numero=100901, fecha=timezone.now(), empresa=self.emp_a, sede=self.sede_a,
+                                   tecnico=self.agente, actividad="Desinstalación", sistema="CCTV",
+                                   diagnostico="Se desmontaron las cámaras.", resultado="solucionado", ticket=ticket,
+                                   origen=ActaSoporte.Origen.PLATAFORMA)
+        self.client.force_login(self.supervisor)
+        self.client.post(reverse("gestionar", args=[ticket.radicado]),
+                         {"visibilidad": "interno", "mensaje": "Se reabre para elaborar el informe de desmonte.",
+                          "estado": E.INFORME, "prioridad": ticket.prioridad, "asignado_a": self.agente.pk})
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.estado, E.INFORME)
+        self.assertContains(self.client.get(reverse("ticket_detalle", args=[ticket.radicado])), "informe")
