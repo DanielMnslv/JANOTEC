@@ -405,6 +405,31 @@ Variables en el `.env` del servidor (ver `.env.example`): `ASISTENTE_API_KEY` (c
 `ASISTENTE_MODELO`, `ASISTENTE_TOPE_DIARIO` y `ASISTENTE_INFORME_PARA`. Sin clave funciona igual, pero sin IA.
 Usa la conexión compartida `config/ia.py`. Tras desplegar: `python manage.py migrate`.
 
+## Correos de clientes (buzón del Coordinador TIC)
+
+Mientras los clientes se acostumbran a radicar en la plataforma, siguen pidiendo servicios por correo. El módulo
+`buzon` lee el buzón del Coordinador TIC y avisa dentro de la plataforma: grupo «Correos de clientes» en «Mi día» y
+opción «Correos de clientes» (con su contador) en el área técnica. Solo lo ve el Coordinador TIC (y el superusuario).
+
+- **Solo lectura:** abre la carpeta en modo lectura y pide los mensajes con `BODY.PEEK`; no marca nada como leído,
+  no mueve ni borra. El buzón sigue igual en el webmail.
+- **Qué avisa:** solo correos de clientes conocidos, por el correo exacto (usuarios cliente, encargados, contacto de
+  la empresa, quien aprueba el ingreso, contactos de sedes y de tickets) o por el dominio de la empresa (no gmail,
+  hotmail…). Se saltan los de JANOTEC (personal, dominios propios y los avisos de la misma plataforma), los
+  boletines y las respuestas automáticas. Si el remitente es de varias empresas (p. ej. quien aprueba el ingreso de
+  varias empresas de un mismo grupo), al crear el ticket se elige la empresa.
+- **Por conversación:** las respuestas al mismo asunto se juntan en un aviso; si el cliente vuelve a escribir, el aviso
+  regresa a «Por revisar». Si el correo menciona un radicado `JNT-…`, queda unido a ese ticket.
+- **En cada aviso:** «Crear ticket» abre el formulario de radicación con cliente, contacto, teléfono de la firma,
+  asunto y mensaje ya escritos (y deja una nota interna con el correo de origen); también «Unir» a un ticket que ya
+  existe, «Ya lo gestioné» o «Descartar». Los adjuntos se nombran; se abren en el webmail.
+
+Variables en el `.env` del servidor: `BUZON_IMAP_HOST`, `BUZON_IMAP_USUARIO` (el correo completo del buzón),
+`BUZON_IMAP_CLAVE` y, si hace falta, `BUZON_IMAP_PUERTO` (993), `BUZON_IMAP_SSL` (1), `BUZON_IMAP_CARPETA` (INBOX),
+`BUZON_IMAP_CERTIFICADO_NOMBRE` (si se conecta por 127.0.0.1) y `BUZON_DOMINIOS_PROPIOS`. Tras desplegar:
+`python manage.py migrate` y en el cron, cada 10 minutos: `*/10 * * * *  python manage.py revisar_buzon`
+(`--simular` muestra qué avisaría sin guardar nada; la primera vez revisa los últimos 3 días, `--dias N` para más).
+
 ## Ideas para siguientes versiones
 - Tiempos de respuesta (SLA) por prioridad con alertas de vencimiento.
 - Notificaciones por WhatsApp (API de Meta / Twilio).

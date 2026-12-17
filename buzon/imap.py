@@ -1,0 +1,117 @@
+"""Lectura del buzón por IMAP, solo lectura.
+
+La carpeta se abre en modo de solo lectura y los mensajes se piden con BODY.PEEK: no se marcan como leídos, no se
+mueven y no se borran. El buzón sigue igual para quien lo abra en el webmail.
+
+Variables del .env del servidor (la clave nunca va en el código):
+    BUZON_IMAP_HOST        servidor IMAP (p. ej. el del webmail; en el mismo Plesk puede ser 127.0.0.1)
+    BUZON_IMAP_PUERTO      993 por defecto (SSL); 143 con BUZON_IMAP_SSL=0 usa STARTTLS
+    BUZON_IMAP_USUARIO     el correo completo del buzón del Coordinador TIC
+    BUZON_IMAP_CLAVE       su contraseña
+    BUZON_IMAP_CARPETA     INBOX por defecto
+    BUZON_IMAP_CERTIFICADO_NOMBRE  si el certificado del servidor tiene otro nombre (p. ej. al usar 127.0.0.1)
+"""
+import imaplib
+import os
+import re
+import socket
+import ssl
+from datetime import timedelta
+
+from django.utils import timezone
+
+MAX_POR_REVISION = 200
+_MESES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+
+class SinConfigurar(Exception):
+    """Faltan variables del buzón en el .env."""
+
+
+def configuracion():
+    datos = {
+        "host": os.environ.get("BUZON_IMAP_HOST", "").strip(),
+        "puerto": int(os.environ.get("BUZON_IMAP_PUERTO", "") or (993 if _ssl() else 143)),
+        "usuario": os.environ.get("BUZON_IMAP_USUARIO", "").strip(),
+        "clave": os.environ.get("BUZON_IMAP_CLAVE", ""),
+        "carpeta": os.environ.get("BUZON_IMAP_CARPETA", "").strip() or "INBOX",
+        "certificado": os.environ.get("BUZON_IMAP_CERTIFICADO_NOMBRE", "").strip(),
+    }
+    faltan = [v for v, k in (("BUZON_IMAP_HOST", "host"), ("BUZON_IMAP_USUARIO", "usuario"),
+                             ("BUZON_IMAP_CLAVE", "clave")) if not datos[k]]
+    if faltan:
+        raise SinConfigurar("Faltan en el .env: " + ", ".join(faltan))
+    return datos
+
+
+def configurado():
+    try:
+        configuracion()
+        return True
+    except SinConfigurar:
+        return False
+
+
+def _ssl():
+    return os.environ.get("BUZON_IMAP_SSL", "1").strip().lower() not in ("0", "no", "false")
+
+
+class _IMAPConNombre(imaplib.IMAP4_SSL):
+    """IMAP con SSL que valida el certificado contra ``nombre`` en vez del host (p. ej. 127.0.0.1)."""
+
+    def __init__(self, host, port, nombre, contexto, timeout):
+        self._nombre = nombre
+        super().__init__(host, port, ssl_context=contexto, timeout=timeout)
+
+    def _create_socket(self, timeout):
+        sock = socket.create_connection((self.host, self.port), timeout)
+        return self.ssl_context.wrap_socket(sock, server_hostname=self._nombre)
+
+
+def conectar():
+    c = configuracion()
+    contexto = ssl.create_default_context()  # siempre valida el certificado
+    if _ssl():
+        if c["certificado"]:
+            conexion = _IMAPConNombre(c["host"], c["puerto"], c["certificado"], contexto, 30)
+        else:
+            conexion = imaplib.IMAP4_SSL(c["host"], c["puerto"], ssl_context=contexto, timeout=30)
+    else:
+        conexion = imaplib.IMAP4(c["host"], c["puerto"], timeout=30)
+        conexion.starttls(ssl_context=contexto)
+    conexion.login(c["usuario"], c["clave"])
+    return conexion, c["carpeta"]
+
+
+def _uidvalidity(conexion):
+    _tipo, datos = conexion.response("UIDVALIDITY")
+    try:
+        return int(datos[0])
+    except (TypeError, ValueError, IndexError):
+        return None
+
+
+def leer_nuevos(conexion, carpeta, uidvalidity, ultimo_uid, dias):
+    """Los mensajes nuevos desde ``ultimo_uid`` (o de los últimos ``dias`` si es la primera vez o el buzón se
+    renumeró). Devuelve (uidvalidity, [(uid, bytes)]), del más viejo al más nuevo y como máximo 200 por revisión."""
+    tipo, _ = conexion.select(_entre_comillas(carpeta), readonly=True)
+    if tipo != "OK":
+        raise imaplib.IMAP4.error(f"No se pudo abrir la carpeta {carpeta}.")
+    validez = _uidvalidity(conexion)
+    if ultimo_uid and validez == uidvalidity:
+        tipo, datos = conexion.uid("SEARCH", None, f"UID {ultimo_uid + 1}:*")
+    else:
+        desde = timezone.localdate() - timedelta(days=dias)
+        tipo, datos = conexion.uid("SEARCH", None, f"SINCE {desde.day:02d}-{_MESES[desde.month - 1]}-{desde.year}")
+    uids = sorted(int(u) for u in (datos[0] or b"").split() if int(u) > (ultimo_uid if validez == uidvalidity else 0))
+    mensajes = []
+    for uid in uids[:MAX_POR_REVISION]:
+        tipo, partes = conexion.uid("FETCH", str(uid), "(BODY.PEEK[])")
+        crudo = next((p[1] for p in partes or [] if isinstance(p, tuple) and len(p) > 1), None)
+        if tipo == "OK" and crudo:
+            mensajes.append((uid, crudo))
+    return validez, mensajes
+
+
+def _entre_comillas(carpeta):
+    return carpeta if re.fullmatch(r"[A-Za-z0-9._/-]+", carpeta) else '"' + carpeta.replace('"', '\\"') + '"'

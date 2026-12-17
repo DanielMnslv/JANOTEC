@@ -115,6 +115,10 @@ def coordinacion(usuario):
     tecnicos = f.tickets(Ticket.objects.filter(area=Ticket.Area.TECNICA)).select_related("empresa")
     grupos = []
     solo_cronograma = usuario.lleva_cronograma and not usuario.es_coordinador  # cronograma e informes, sin recepcionar
+    if usuario.es_coordinador:  # 17/12/2026: lo que los clientes siguen pidiendo por correo (app buzon)
+        grupos.append(_grupo("correos", "Correos de clientes", "bi-envelope-paper", _correos_clientes(),
+                             "Pedidos que llegaron por correo al buzón del Coordinador TIC: cree el ticket o márquelos.",
+                             reverse("buzon:bandeja")))
     items = [] if solo_cronograma else [_item(f"{t.radicado} · {_cliente(t)}", f"Radicado {_hace(t.creado)}.",
                    reverse("recepcionar", args=[t.radicado]), "Recepcionar", t.prioridad in ("alta", "critica") or _dias(t.creado) >= 1, ticket=t)
              for t in tecnicos.filter(estado=E.GENERADO).order_by("creado")]
@@ -166,6 +170,28 @@ def coordinacion(usuario):
                          "Registradas tarde, sin ubicación, lejos del sitio o por otra persona: apruébelas o recházelas.",
                          ver_todo=reverse("cronograma:horas_extras")))
     return grupos
+
+
+def _correos_clientes():
+    """Conversaciones de correo de clientes por revisar (buzon/), la más reciente primero."""
+    from django.db import DatabaseError
+
+    from buzon.models import CorreoCliente
+    try:
+        pendientes = list(CorreoCliente.objects.filter(estado=CorreoCliente.Estado.NUEVO)
+                          .select_related("empresa", "ticket").prefetch_related("empresas")[:30])
+    except DatabaseError:  # sin la migración del buzón todavía
+        return []
+    items = []
+    for c in pendientes:
+        detalle = f"«{c.asunto[:90]}» · {c.remitente_nombre or c.remitente} · {_hace(c.recibido)}"
+        if c.ticket_id:
+            detalle += f" · sobre {c.ticket.radicado}"
+        elif c.mensajes > 1:
+            detalle += f" · {c.mensajes} mensajes"
+        items.append(_item(f"{c.get_clase_display()} · {c.cliente}", detalle + ".", c.get_absolute_url(), "Revisar",
+                           urgente=not c.ticket_id and c.clase == CorreoCliente.Clase.SERVICIO))
+    return items
 
 
 def _mantenimientos_por_programar():
