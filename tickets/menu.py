@@ -289,7 +289,7 @@ def _grupos(request, datos):
                 correos = Enlace("Correos de clientes", reverse("buzon:bandeja"), "bi-envelope-paper", ns == "buzon",
                                  por_revisar(), "danger", "Correos de clientes por revisar")
             tecnica = [con_pestanas("Bandeja de tickets", panel, "bi-inboxes", u == "panel" and not ns, etapas),
-                       correos, cronograma, actas, material]
+                       cronograma, actas, material, correos]
         else:
             # El técnico: sus visitas → cronograma → acta → informe; luego sus horas y su material
             c = _conteo_tecnica(usuario)
