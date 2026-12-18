@@ -62,6 +62,10 @@ class Command(BaseCommand):
             if resultado.correo and simular:
                 self.stdout.write(f"  {resultado.accion}: {resultado.correo.remitente} · {resultado.correo.asunto} "
                                   f"({resultado.correo.get_clase_display()})")
+            if resultado.reporte and simular:
+                r = resultado.reporte
+                self.stdout.write(f"  reporte de la central del {r.fecha:%d/%m/%Y}: {r.filas} fila(s), {r.nuevas} "
+                                  f"novedad(es) nueva(s), {r.sin_sede} sin sede")
         if not simular:
             estado.uidvalidity = validez
             estado.revisado, estado.error = timezone.now(), ""

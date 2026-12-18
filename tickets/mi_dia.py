@@ -119,6 +119,9 @@ def coordinacion(usuario):
         grupos.append(_grupo("correos", "Correos de clientes", "bi-envelope-paper", _correos_clientes(),
                              "Pedidos que llegaron por correo al buzón del Coordinador TIC: cree el ticket o márquelos.",
                              reverse("buzon:bandeja")))
+        grupos.append(_grupo("monitoreo", "Central de monitoreo", "bi-camera-video", _novedades_monitoreo(),
+                             "Fallas que reporta la central de monitoreo y aún no tienen ticket: créelo para programarlas.",
+                             reverse("buzon:monitoreo")))
     items = [] if solo_cronograma else [_item(f"{t.radicado} · {_cliente(t)}", f"Radicado {_hace(t.creado)}.",
                    reverse("recepcionar", args=[t.radicado]), "Recepcionar", t.prioridad in ("alta", "critica") or _dias(t.creado) >= 1, ticket=t)
              for t in tecnicos.filter(estado=E.GENERADO).order_by("creado")]
@@ -191,6 +194,27 @@ def _correos_clientes():
             detalle += f" · {c.mensajes} mensajes"
         items.append(_item(f"{c.get_clase_display()} · {c.cliente}", detalle + ".", c.get_absolute_url(), "Revisar",
                            urgente=not c.ticket_id and c.clase == CorreoCliente.Clase.SERVICIO))
+    return items
+
+
+def _novedades_monitoreo():
+    """Sedes con novedades de la central de monitoreo sin ticket (buzon/monitoreo.py), la más antigua primero."""
+    from django.db import DatabaseError
+
+    from buzon import monitoreo
+    try:
+        grupos = [g for g in monitoreo.cruce(monitoreo.pendientes().filter(estado="abierta")) if g.sin_ticket]
+    except DatabaseError:  # sin la migración todavía
+        return []
+    items = []
+    for g in sorted(grupos, key=lambda g: g.desde)[:30]:
+        fallas = "; ".join(n.observacion for n in g.sin_ticket)
+        dias = max(n.veces for n in g.sin_ticket)
+        detalle = f"{fallas[:140]} · reportada desde el {g.desde:%d/%m}" + (f" ({dias} días)" if dias > 1 else "")
+        if g.tickets:
+            detalle += " · ya tiene ticket abierto " + ", ".join(t.radicado for t in g.tickets[:2])
+        url = (reverse("buzon:monitoreo_radicar") + f"?novedades={g.ids_sin_ticket}") if g.sede else reverse("buzon:monitoreo")
+        items.append(_item(g.lugar, detalle + ".", url, "Crear ticket" if g.sede else "Elegir sede", urgente=dias >= 3))
     return items
 
 

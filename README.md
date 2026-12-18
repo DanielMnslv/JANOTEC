@@ -430,6 +430,24 @@ Variables en el `.env` del servidor: `BUZON_IMAP_HOST`, `BUZON_IMAP_USUARIO` (el
 `python manage.py migrate` y en el cron, cada 10 minutos: `*/10 * * * *  python manage.py revisar_buzon`
 (`--simular` muestra qué avisaría sin guardar nada; la primera vez revisa los últimos 3 días, `--dias N` para más).
 
+### Reporte diario de la central de monitoreo
+
+La central de Seguridad Jano manda cada día una tabla de Excel con las alarmas y cámaras que tienen fallas
+(abonado, app, número de cámaras, cuenta y observación). La opción «Novedades de monitoreo» del área técnica la
+convierte en pendientes por sede, para que entren al cronograma y ningún cliente quede con novedades sin atender.
+
+- **Cómo llega:** como Excel adjunto al buzón del Coordinador TIC (desde un correo de JANOTEC o de los que estén en
+  `BUZON_CENTRAL_REMITENTES`), o subido a mano en «Novedades de monitoreo» → «Subir y cruzar». Debe ser `.xlsx`.
+- **Sede de cada fila:** por el abonado de alarma de la sede; si no, por una cuenta ya asignada; si no, por el nombre
+  (queda marcada para revisar). Al elegir la sede de una cuenta, queda guardada para los reportes siguientes.
+- **Día a día:** si la misma falla sigue en el reporte siguiente, suma días a la misma novedad; si ya no aparece, queda
+  marcada «no aparece desde…» para confirmarla como resuelta. Si ese día llegaron dos reportes (correo y subido),
+  la página del reporte muestra qué coincide y qué trae solo cada uno.
+- **El cruce:** cada sede muestra los correos del cliente por revisar, sus tickets abiertos y las visitas ya
+  programadas. «Crear ticket» radica con sede, contacto y la lista de fallas; al cerrarse el ticket, la novedad sale.
+- **En el cronograma:** al armar la semana aparece «Central de monitoreo sin ticket» y, en cada ticket por programar,
+  cuántas novedades tiene su sede, para resolverlas en la misma visita. También en «Mi día».
+
 ## Ideas para siguientes versiones
 - Tiempos de respuesta (SLA) por prioridad con alertas de vencimiento.
 - Notificaciones por WhatsApp (API de Meta / Twilio).

@@ -1,0 +1,70 @@
+{# Una sede con sus novedades de la central y lo que ya hay de ese cliente en la plataforma (18/12/2026) #}
+<div class="card mb-3{% if g.sin_ticket %} border-danger-subtle{% endif %}">
+  <div class="card-header d-flex flex-wrap gap-2 justify-content-between align-items-center">
+    <span class="fw-semibold"><i class="bi bi-camera-video"></i> {{ g.lugar }}</span>
+    <span class="small text-muted-jn">Reportada desde el {{ g.desde|date:"d/m/Y" }}</span>
+  </div>
+  <div class="card-body small">
+    <ul class="list-unstyled mb-2">
+      {% for n in g.novedades %}
+      <li class="mb-2 d-flex flex-wrap gap-2 align-items-start">
+        <div class="flex-grow-1">
+          <span class="fw-medium text-danger-emphasis">{{ n.observacion }}</span>
+          <span class="text-muted-jn">· {{ n.cuenta }}{% if n.app %} · {{ n.app }}{% endif %}{% if n.camaras %} · {{ n.camaras }} cámaras{% endif %}{% if n.abonado %} · abonado {{ n.abonado }}{% endif %}</span>
+          {% if n.veces > 1 %}<span class="badge text-bg-warning">{{ n.veces }} días reportada</span>{% endif %}
+          {% if n.resultado == 'nueva' %}<span class="badge text-bg-danger">Nueva</span>
+          {% elif n.resultado == 'sigue' %}<span class="badge text-bg-secondary">Ya venía de días anteriores</span>
+          {% elif n.resultado == 'mismo_dia' %}<span class="badge text-bg-info">Ya llegó en otro reporte de hoy</span>{% endif %}
+          {% if n.ausente_desde %}<span class="badge text-bg-success" title="Un reporte posterior ya no la trae">No aparece desde el {{ n.ausente_desde|date:"d/m" }}: ¿se resolvió?</span>{% endif %}
+          {% if n.ticket %}<span class="badge text-bg-primary">En <a class="link-light" href="{{ n.ticket.get_absolute_url }}">{{ n.ticket.radicado }}</a> · {{ n.ticket.get_estado_display }}</span>
+          {% elif n.estado == 'resuelta' or n.estado == 'descartada' %}<span class="badge text-bg-light border">{{ n.get_estado_display }}</span>{% endif %}
+          {% if n.emparejado == 'nombre' %}<div class="text-warning-emphasis"><i class="bi bi-question-circle"></i> La sede se reconoció por el nombre de la cuenta: confírmela abajo.</div>{% endif %}
+        </div>
+        {% if n.estado == 'abierta' or n.estado == 'ticket' %}
+        <form method="post" action="{% url 'buzon:novedad_gestionar' n.pk %}" class="d-flex gap-1">{% csrf_token %}
+          <input type="hidden" name="volver" value="{{ request.get_full_path }}">
+          <button name="accion" value="resuelta" class="btn btn-sm btn-outline-success py-0" title="Ya se resolvió"><i class="bi bi-check2"></i> Resuelta</button>
+          {% if n.estado == 'abierta' %}<button name="accion" value="descartar" class="btn btn-sm btn-outline-secondary py-0" title="No hay que atenderla"><i class="bi bi-x"></i></button>{% endif %}
+        </form>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+
+    {% if g.empresa %}
+    <div class="border-top pt-2 mb-2">
+      <div class="fw-semibold mb-1">Lo que ya hay de este cliente</div>
+      {% for c in g.correos %}<div><i class="bi bi-envelope-paper text-danger"></i> Correo por revisar: <a href="{{ c.get_absolute_url }}">«{{ c.asunto|default:"(sin asunto)"|truncatechars:70 }}»</a> de {{ c.remitente_nombre|default:c.remitente }} ({{ c.recibido|date:"d/m" }})</div>{% endfor %}
+      {% for t in g.tickets %}<div><i class="bi bi-ticket-detailed"></i> Ticket abierto <a href="{{ t.get_absolute_url }}">{{ t.radicado }}</a>{% if t.sede %} · {{ t.sede.nombre }}{% endif %} · {{ t.get_estado_display }} · {{ t.asunto|truncatechars:60 }}</div>{% endfor %}
+      {% for a in g.actividades %}<div><i class="bi bi-calendar-check text-success"></i> Visita programada el {{ a.fecha|date:"D d/m" }}{% if a.ticket %} ({{ a.ticket.radicado }}){% endif %}: {{ a.actividad|truncatechars:70 }}</div>{% endfor %}
+      {% if not g.correos and not g.tickets and not g.actividades %}<div class="text-muted-jn">Ningún correo por revisar, ticket abierto ni visita programada de este cliente.</div>{% endif %}
+    </div>
+    {% endif %}
+
+    <div class="d-flex flex-wrap gap-2 align-items-center border-top pt-2">
+      {% if g.sin_ticket %}
+        {% if g.sede %}<a class="btn btn-sm btn-primary" href="{% url 'buzon:monitoreo_radicar' %}?novedades={{ g.ids_sin_ticket }}"><i class="bi bi-plus-circle"></i> Crear ticket{% if g.sin_ticket|length > 1 %} con las {{ g.sin_ticket|length }}{% endif %}</a>{% endif %}
+        {% with n=g.sin_ticket.0 %}
+        <form method="post" action="{% url 'buzon:novedad_gestionar' n.pk %}" class="d-flex gap-1">{% csrf_token %}
+          <input type="hidden" name="volver" value="{{ request.get_full_path }}">
+          <input type="hidden" name="accion" value="vincular">
+          <input type="text" name="radicado" class="form-control form-control-sm" style="width: 11rem" placeholder="JNT-2026-000000" list="tk-{{ g.clave }}" required>
+          <datalist id="tk-{{ g.clave }}">{% for t in g.tickets %}<option value="{{ t.radicado }}">{{ t.asunto|truncatechars:50 }}</option>{% endfor %}</datalist>
+          <button class="btn btn-sm btn-outline-primary text-nowrap" title="La primera novedad de la lista se atiende en ese ticket">Unir a ticket</button>
+        </form>
+        {% endwith %}
+      {% endif %}
+      {% with n=g.novedades.0 %}{% if not g.sede or n.emparejado == 'nombre' %}
+      <form method="post" action="{% url 'buzon:novedad_gestionar' n.pk %}" class="d-flex gap-1 ms-auto">{% csrf_token %}
+        <input type="hidden" name="volver" value="{{ request.get_full_path }}">
+        <input type="hidden" name="accion" value="sede">
+        <select name="sede" class="form-select form-select-sm" style="max-width: 22rem" required>
+          <option value="">¿De qué sede es «{{ n.cuenta|truncatechars:40 }}»?</option>
+          {% for s in sedes %}<option value="{{ s.pk }}" {% if s.pk == g.sede.pk %}selected{% endif %}>{{ s.empresa }} · {{ s.nombre }}</option>{% endfor %}
+        </select>
+        <button class="btn btn-sm btn-outline-secondary text-nowrap">Guardar sede</button>
+      </form>
+      {% endif %}{% endwith %}
+    </div>
+  </div>
+</div>

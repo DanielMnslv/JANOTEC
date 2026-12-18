@@ -110,3 +110,143 @@ class EstadoBuzon(models.Model):
 
     def __str__(self):
         return self.carpeta
+
+
+# ── Reporte diario de la central de monitoreo (18/12/2026) ─────────────────────────────────────────────────────────
+# La central de monitoreo de Seguridad Jano manda cada día el estado de las alarmas y cámaras (tabla de Excel con
+# abonado, app, número de cámaras, cuenta y observación). Llega por correo al buzón o lo sube el coordinador; cada
+# fila con una falla queda como una novedad de la sede para que entre al cronograma y ningún cliente quede pendiente.
+
+class ReporteMonitoreo(models.Model):
+    """Un reporte diario de la central (un archivo de Excel)."""
+
+    class Origen(models.TextChoices):
+        CORREO = "correo", "Llegó por correo"
+        SUBIDO = "subido", "Subido en la plataforma"
+
+    fecha = models.DateField("fecha del reporte", db_index=True)
+    origen = models.CharField(max_length=10, choices=Origen.choices)
+    archivo = models.CharField("nombre del archivo", max_length=200, blank=True)
+    remitente = models.EmailField("enviado por", blank=True)
+    subido_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name="+")
+    filas = models.PositiveIntegerField("filas leídas", default=0)
+    nuevas = models.PositiveIntegerField("novedades nuevas", default=0)
+    repetidas = models.PositiveIntegerField("novedades que ya estaban", default=0)
+    sin_sede = models.PositiveIntegerField("filas sin sede", default=0)
+    detalle = models.JSONField("resultado por fila", default=list, blank=True,
+                               help_text="[{novedad, resultado}] para mostrar el cruce de este reporte.")
+    creado = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-fecha", "-creado"]
+        verbose_name = "reporte de la central de monitoreo"
+        verbose_name_plural = "reportes de la central de monitoreo"
+
+    def __str__(self):
+        return f"Reporte del {self.fecha:%d/%m/%Y} ({self.get_origen_display().lower()})"
+
+    def get_absolute_url(self):
+        return reverse("buzon:reporte", args=[self.pk])
+
+
+class CuentaMonitoreo(models.Model):
+    """A qué sede corresponde una cuenta de la central («CCTV LLANOGAS EL YOPO»). La primera vez la plataforma la
+    busca por el abonado o el nombre; cuando el coordinador la corrige, queda guardada para los reportes siguientes."""
+
+    clave = models.CharField("cuenta (normalizada)", max_length=200, unique=True)
+    nombre = models.CharField("cuenta como la escribe la central", max_length=200)
+    sede = models.ForeignKey("accounts.Sede", on_delete=models.CASCADE, related_name="cuentas_monitoreo")
+    creado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name="+")
+    creado = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "cuenta de la central"
+        verbose_name_plural = "cuentas de la central"
+
+    def __str__(self):
+        return f"{self.nombre} → {self.sede}"
+
+
+class NovedadMonitoreo(models.Model):
+    """Una falla que reporta la central en una sede (p. ej. «01 cámara sin visual»). Si sigue en los reportes de los
+    días siguientes se actualiza la misma novedad (cuántas veces y hasta cuándo); se cierra con la visita."""
+
+    class Estado(models.TextChoices):
+        ABIERTA = "abierta", "Por programar"
+        TICKET = "ticket", "En ticket"
+        RESUELTA = "resuelta", "Resuelta"
+        DESCARTADA = "descartada", "Descartada"
+
+    class Emparejado(models.TextChoices):
+        ABONADO = "abonado", "Por el abonado"
+        CUENTA = "cuenta", "Cuenta guardada"
+        NOMBRE = "nombre", "Por el nombre (revisar)"
+        NINGUNO = "ninguno", "Sin sede"
+
+    clave = models.CharField(max_length=300, db_index=True,
+                             help_text="Sede o cuenta + observación normalizadas: la misma falla en días seguidos.")
+    reporte = models.ForeignKey(ReporteMonitoreo, on_delete=models.SET_NULL, null=True, related_name="novedades",
+                                help_text="El último reporte en que apareció.")
+    abonado = models.CharField(max_length=20, blank=True)
+    app = models.CharField("app de la alarma", max_length=40, blank=True)
+    camaras = models.CharField("cámaras", max_length=20, blank=True)
+    cuenta = models.CharField(max_length=200)
+    observacion = models.TextField("observación")
+    sede = models.ForeignKey("accounts.Sede", on_delete=models.SET_NULL, null=True, blank=True,
+                             related_name="novedades_monitoreo")
+    empresa = models.ForeignKey("accounts.Empresa", on_delete=models.SET_NULL, null=True, blank=True,
+                                related_name="novedades_monitoreo")
+    emparejado = models.CharField(max_length=10, choices=Emparejado.choices, default=Emparejado.NINGUNO)
+    primera_fecha = models.DateField("reportada desde")
+    ultima_fecha = models.DateField("último reporte", db_index=True)
+    veces = models.PositiveIntegerField("días reportada", default=1)
+    ausente_desde = models.DateField("no aparece desde", null=True, blank=True,
+                                     help_text="Un reporte posterior ya no la trae: puede que se haya resuelto.")
+    estado = models.CharField(max_length=12, choices=Estado.choices, default=Estado.ABIERTA, db_index=True)
+    ticket = models.ForeignKey("tickets.Ticket", on_delete=models.SET_NULL, null=True, blank=True,
+                               related_name="novedades_monitoreo")
+    gestionado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                       related_name="+")
+    gestionado = models.DateTimeField(null=True, blank=True)
+    nota = models.CharField(max_length=300, blank=True)
+    creado = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-ultima_fecha", "cuenta"]
+        verbose_name = "novedad de monitoreo"
+        verbose_name_plural = "novedades de monitoreo"
+
+    def __str__(self):
+        return f"{self.cuenta}: {self.observacion[:60]}"
+
+    @property
+    def lugar(self):
+        if self.sede_id:
+            return f"{self.sede.empresa} · {self.sede.nombre}"
+        return self.cuenta
+
+    @classmethod
+    def q_pendientes(cls):
+        """Abiertas, o con ticket que todavía no se cierra ni se cancela."""
+        from tickets.models import Ticket
+        return (models.Q(estado=cls.Estado.ABIERTA)
+                | (models.Q(estado=cls.Estado.TICKET) & ~models.Q(ticket__estado__in=Ticket.ESTADOS_FINALES)))
+
+    @property
+    def pendiente(self):
+        from tickets.models import Ticket
+        if self.estado == self.Estado.ABIERTA:
+            return True
+        return self.estado == self.Estado.TICKET and bool(self.ticket_id) and self.ticket.estado not in Ticket.ESTADOS_FINALES
+
+    def gestionar(self, estado, usuario, nota="", ticket=None):
+        self.estado = estado
+        self.gestionado_por = usuario
+        self.gestionado = timezone.now()
+        if nota:
+            self.nota = nota[:300]
+        if ticket is not None:
+            self.ticket = ticket
+        self.save()

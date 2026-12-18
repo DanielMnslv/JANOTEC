@@ -8,10 +8,11 @@
 <div class="row g-4">
   <div class="col-lg-8">
     {% if correo_origen %}<div class="alert alert-info small"><i class="bi bi-envelope-paper"></i> Radicando desde el correo de <strong>{{ correo_origen.remitente_nombre|default:correo_origen.remitente }}</strong> del {{ correo_origen.recibido|date:"d/m/Y H:i" }}: «{{ correo_origen.asunto }}». Revise los datos y complete la sede y el sistema. <a href="{{ correo_origen.get_absolute_url }}">Ver el correo</a></div>{% endif %}
+    {% if novedades_origen %}<div class="alert alert-info small"><i class="bi bi-camera-video"></i> Radicando {{ novedades_origen|length }} novedad{{ novedades_origen|length|pluralize:"es" }} de la central de monitoreo{% with n=novedades_origen.0 %}{% if n.sede %} en <strong>{{ n.sede.empresa }} · {{ n.sede.nombre }}</strong>{% endif %}{% endwith %}. Revise los datos y complete el sistema. <a href="{% url 'buzon:monitoreo' %}">Ver las novedades</a></div>{% endif %}
     <div class="alert alert-danger small"><i class="bi bi-telephone-fill"></i> <strong>¿Es una emergencia en curso</strong> (intrusión, alarma activa, riesgo para personas)? No espere: llame de inmediato a la Policía Nacional (línea 123).</div>
     <div class="card">
       <div class="card-body p-4">
-        <form method="post" enctype="multipart/form-data" novalidate>{% csrf_token %}{% if correo_origen %}<input type="hidden" name="correo" value="{{ correo_origen.pk }}">{% endif %}
+        <form method="post" enctype="multipart/form-data" novalidate>{% csrf_token %}{% if correo_origen %}<input type="hidden" name="correo" value="{{ correo_origen.pk }}">{% endif %}{% if novedades_origen %}<input type="hidden" name="novedades" value="{{ ids_novedades }}">{% endif %}
           {% for e in form.non_field_errors %}<div class="alert alert-danger">{{ e }}</div>{% endfor %}
           {% if form.errors %}<div class="alert alert-warning small"><i class="bi bi-exclamation-circle"></i> Revise los campos marcados en rojo.</div>{% endif %}
           {% include "tickets/_radicacion.html" %}

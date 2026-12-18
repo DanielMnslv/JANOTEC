@@ -37,9 +37,10 @@ _AUTOMATICOS = ("mailer-daemon", "postmaster", "no-reply", "noreply", "no_reply"
 
 @dataclass
 class Resultado:
-    accion: str  # «nuevo», «agregado», «repetido» o «ignorado»
+    accion: str  # «nuevo», «agregado», «repetido», «ignorado» o «reporte» (de la central de monitoreo)
     motivo: str = ""
     correo: CorreoCliente | None = None
+    reporte: object = None
 
 
 def huella(mensaje, crudo):
@@ -134,6 +135,28 @@ def telefono_en(texto):
     return f"{m[1]} {m[2]} {m[3]}" if m else ""
 
 
+def es_de_la_central(remitente):
+    """La central de monitoreo escribe desde un correo de JANOTEC o de los que se pongan en BUZON_CENTRAL_REMITENTES."""
+    import os
+    otros = {c.strip().lower() for c in os.environ.get("BUZON_CENTRAL_REMITENTES", "").split(",") if c.strip()}
+    return remitente in otros or clientes.es_interno(remitente)
+
+
+def _reporte_de_central(mensaje, remitente):
+    """Si el correo trae el Excel del reporte de la central, lo importa y devuelve el reporte; si no, None."""
+    if not es_de_la_central(remitente):
+        return None
+    from . import monitoreo
+    from .models import ReporteMonitoreo
+    for nombre, contenido in monitoreo.adjuntos_de_reporte(mensaje):
+        try:
+            return monitoreo.importar(contenido, nombre, ReporteMonitoreo.Origen.CORREO, remitente=remitente,
+                                      fecha_defecto=timezone.localtime(_fecha(mensaje)).date())
+        except ValueError:
+            continue  # otro Excel que no es el reporte
+    return None
+
+
 def procesar(crudo):
     """Revisa un correo (bytes tal como llega del buzón) y crea o actualiza su aviso. Nunca lo procesa dos veces."""
     mensaje = message_from_bytes(crudo, policy=policy.default)
@@ -151,6 +174,10 @@ def procesar(crudo):
         return ignorar("sin remitente")
     if es_automatico(mensaje, remitente):
         return ignorar("automático o masivo")
+    reporte = _reporte_de_central(mensaje, remitente)
+    if reporte:  # 18/12/2026: el reporte diario de la central de monitoreo (Excel adjunto)
+        MensajeLeido.objects.create(huella=marca, motivo="reporte de monitoreo")
+        return Resultado("reporte", "reporte de monitoreo", reporte=reporte)
     if clientes.es_interno(remitente):
         return ignorar("de JANOTEC")
     empresas = clientes.empresas_del_remitente(remitente)
