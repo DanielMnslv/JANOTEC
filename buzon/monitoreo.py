@@ -247,13 +247,20 @@ def pendientes():
 
 
 def por_programar():
-    """Cuántas sedes tienen novedades sin ticket (para el menú y «Mi día»). Si la tabla aún no existe, 0."""
+    """Cuántas sedes tienen novedades sin ticket (para el menú y «Mi día»). Si la tabla aún no existe, 0.
+
+    No cuenta las que ya salen junto a un correo del cliente o a un ticket por programar (buzon/programar.py): esas
+    ya se avisan allí y no se repiten."""
     from django.db import DatabaseError
+
+    from .programar import novedades_ya_avisadas
     try:
+        avisadas = novedades_ya_avisadas()
         claves = set()
-        for sede_id, cuenta in (NovedadMonitoreo.objects.filter(estado=E.ABIERTA)
-                                .values_list("sede_id", "cuenta")):
-            claves.add(sede_id or normalizar(cuenta))
+        for pk, sede_id, cuenta in (NovedadMonitoreo.objects.filter(estado=E.ABIERTA)
+                                    .values_list("pk", "sede_id", "cuenta")):
+            if pk not in avisadas:
+                claves.add(sede_id or normalizar(cuenta))
         return len(claves)
     except DatabaseError:
         return 0

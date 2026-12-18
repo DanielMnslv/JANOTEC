@@ -393,6 +393,7 @@ propone: no cambia tickets, no escribe a clientes y no toca la configuración.
 2. **Alertas** (sin IA, gratis): tickets quietos o sin recepcionar, visitas de los próximos 7 días sin autorización,
    técnico, vehículo o viáticos, documentos del personal por vencer, aplazamientos repetidos, calificaciones bajas,
    sedes que reinciden y datos incompletos.
+   La primera es la lista de actividades por programar la semana que viene (ver «Qué programar» abajo).
 3. **Informes de mejora**: compara la semana con la anterior, propone mejoras y las envía por correo con la plantilla
    con diseño. Las sugerencias hechas, en curso o descartadas no se repiten. Para el envío de los lunes:
    `0 7 * * 1  python manage.py informe_mejora` en el cron (`--simular` lo muestra sin guardar ni gastar IA).
@@ -402,7 +403,7 @@ Así aprende: no se reentrena ningún modelo; cada respuesta e informe usa la gu
 estado de las sugerencias anteriores. Si cambia la forma de trabajar, actualice la guía.
 
 Variables en el `.env` del servidor (ver `.env.example`): `ASISTENTE_API_KEY` (clave propia, solo para el asistente),
-`ASISTENTE_MODELO`, `ASISTENTE_TOPE_DIARIO` y `ASISTENTE_INFORME_PARA`. Sin clave funciona igual, pero sin IA.
+`ASISTENTE_MODELO`, `ASISTENTE_TOPE_DIARIO`, `ASISTENTE_INFORME_PARA` y `ASISTENTE_RESUMEN_PARA`. Sin clave funciona igual, pero sin IA.
 Usa la conexión compartida `config/ia.py`. Tras desplegar: `python manage.py migrate`.
 
 ## Correos de clientes (buzón del Coordinador TIC)
@@ -447,6 +448,23 @@ convierte en pendientes por sede, para que entren al cronograma y ningún client
   programadas. «Crear ticket» radica con sede, contacto y la lista de fallas; al cerrarse el ticket, la novedad sale.
 - **En el cronograma:** al armar la semana aparece «Central de monitoreo sin ticket» y, en cada ticket por programar,
   cuántas novedades tiene su sede, para resolverlas en la misma visita. También en «Mi día».
+
+### Qué programar: una sola lista y un correo cada mañana
+
+El módulo `buzon/programar.py` junta en una lista lo que conviene poner en el cronograma de la semana que viene: los
+correos de clientes por revisar que piden un servicio o una cotización, las fallas de la central sin ticket y los
+tickets técnicos recepcionados o pendientes de nueva visita que aún no tienen visita. Lo de la misma sede sale en un
+solo renglón (por ejemplo «lo reportan el cliente por correo y la central de monitoreo»), así nada se avisa dos
+veces: «Mi día» y el contador del menú no repiten las fallas de la central que ya salen con un correo o un ticket.
+Un correo se junta con una sede si nombra la sede o su abonado, si el cliente tiene una sola sede activa o si habla
+del ticket de esa sede.
+
+- **En la plataforma:** primera alerta del asistente del coordinador, «Actividades por programar la próxima semana».
+- **Por correo, cada mañana:** `python manage.py resumen_diario` revisa el buzón y envía solo la lista, con la
+  plantilla con diseño, a `ASISTENTE_RESUMEN_PARA` (por ejemplo un correo personal) o, si está vacía, a los
+  coordinadores. Si no hay nada por programar no envía nada (`--siempre` para enviarlo igual; `--simular` para
+  verlo en pantalla). En el cron, todos los días a las 7:30 a. m. hora de Colombia:
+  `30 7 * * *  python manage.py resumen_diario` (si el servidor está en UTC, `30 12 * * *`).
 
 ## Ideas para siguientes versiones
 - Tiempos de respuesta (SLA) por prioridad con alertas de vencimiento.
