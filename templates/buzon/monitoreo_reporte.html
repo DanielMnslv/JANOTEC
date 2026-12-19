@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block titulo %}Reporte de la central del {{ r.fecha|date:"d/m/Y" }}{% endblock %}
+{% block contenido %}
+<p class="small mb-2"><a href="{% url 'buzon:monitoreo' %}" class="text-decoration-none"><i class="bi bi-arrow-left"></i> Novedades de monitoreo</a></p>
+<h1 class="h4 page-title mb-1">Reporte de la central del {{ r.fecha|date:"l d/m/Y" }}</h1>
+<p class="text-muted-jn small mb-3">
+  {{ r.get_origen_display }}{% if r.remitente %} ({{ r.remitente }}){% endif %}{% if r.subido_por %} por {{ r.subido_por.get_full_name|default:r.subido_por.username }}{% endif %} el {{ r.creado|date:"d/m/Y H:i" }}{% if r.archivo %} · {{ r.archivo }}{% endif %}.
+  {{ r.filas }} fila{{ r.filas|pluralize }} con falla: <strong>{{ r.nuevas }} nueva{{ r.nuevas|pluralize }}</strong>, {{ r.repetidas }} que ya estaba{{ r.repetidas|pluralize:"n" }}{% if r.sin_sede %}, <span class="text-danger">{{ r.sin_sede }} sin sede</span>{% endif %}.
+  {% for o in otros %}<br>Ese día también hay un reporte {{ o.get_origen_display|lower }}: <a href="{{ o.get_absolute_url }}">verlo</a>.{% endfor %}
+</p>
+
+{% if solo_en_otro %}
+<div class="alert alert-info small"><strong>{{ solo_en_otro|length }} novedad{{ solo_en_otro|length|pluralize:"es" }} del otro reporte de ese día no viene{{ solo_en_otro|length|pluralize:"n" }} en este:</strong>
+  <ul class="mb-0">{% for n in solo_en_otro %}<li>{{ n.lugar }}: {{ n.observacion }}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+{% if faltan %}
+<div class="alert alert-success small"><strong>{{ faltan|length }} novedad{{ faltan|length|pluralize:"es" }} pendiente{{ faltan|length|pluralize }} de días anteriores ya no aparece{{ faltan|length|pluralize:"n" }}:</strong> puede que se hayan resuelto. Confírmelo con la central y márquelas como resueltas.
+  <ul class="mb-0">{% for n in faltan %}<li>{{ n.lugar }}: {{ n.observacion }}{% if n.ticket %} ({{ n.ticket.radicado }}){% endif %}</li>{% endfor %}</ul>
+</div>
+{% endif %}
+
+{% for g in grupos %}{% include "buzon/_monitoreo_grupo.html" %}
+{% empty %}<div class="card"><div class="card-body text-center text-muted-jn py-4">Este reporte no trae fallas.</div></div>{% endfor %}
+{% endblock %}

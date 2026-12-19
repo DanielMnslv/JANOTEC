@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block titulo %}Novedades de monitoreo{% endblock %}
+{% block contenido %}
+<h1 class="h3 page-title mb-1">Novedades de la central de monitoreo</h1>
+<p class="text-muted-jn mb-3">Las fallas que reporta cada día la central de Seguridad Jano (cámaras sin visual, NVR sin conexión, discos…), por sede, junto a los correos del cliente, sus tickets abiertos y las visitas ya programadas. Créeles el ticket para llevarlas al cronograma; cuando el ticket se cierra, la novedad sale de esta lista.</p>
+
+<div class="row g-3">
+  <div class="col-lg-8">
+    {% for g in con_sede %}{% include "buzon/_monitoreo_grupo.html" %}
+    {% empty %}{% if not sin_sede %}<div class="card"><div class="card-body text-center text-muted-jn py-4"><i class="bi bi-check2-all fs-3 d-block"></i>No hay novedades de la central por atender.</div></div>{% endif %}{% endfor %}
+    {% if sin_sede %}
+    <h2 class="h6 mt-3">Cuentas sin sede ({{ sin_sede|length }})</h2>
+    <p class="small text-muted-jn">La plataforma no reconoció la sede por el abonado ni por el nombre. Elíjala una vez y queda guardada para los próximos reportes; si no es de un cliente, descártela.</p>
+    {% for g in sin_sede %}{% include "buzon/_monitoreo_grupo.html" %}{% endfor %}
+    {% endif %}
+  </div>
+  <div class="col-lg-4">
+    <div class="card mb-3"><div class="card-body">
+      <h2 class="h6">Subir el reporte del día</h2>
+      <p class="small text-muted-jn">El Excel que manda la central (columnas abonado, app, cámaras, cuentas y observaciones). Si ese mismo día ya llegó por correo, verá qué coincide y qué trae cada uno.</p>
+      <form method="post" action="{% url 'buzon:monitoreo_subir' %}" enctype="multipart/form-data">{% csrf_token %}
+        <input type="file" name="archivo" accept=".xlsx,.xlsm" class="form-control form-control-sm mb-2" required>
+        <button class="btn btn-sm btn-primary"><i class="bi bi-upload"></i> Subir y cruzar</button>
+      </form>
+    </div></div>
+    <div class="card"><div class="card-body small">
+      <h2 class="h6">Últimos reportes</h2>
+      {% for r in reportes %}
+      <div class="d-flex justify-content-between border-bottom py-1">
+        <a href="{{ r.get_absolute_url }}">{{ r.fecha|date:"D d/m/Y" }}</a>
+        <span class="text-muted-jn">{{ r.get_origen_display }} · {{ r.nuevas }} nueva{{ r.nuevas|pluralize }}</span>
+      </div>
+      {% empty %}<div class="text-muted-jn">Aún no ha llegado ningún reporte.</div>{% endfor %}
+    </div></div>
+  </div>
+</div>
+{% endblock %}

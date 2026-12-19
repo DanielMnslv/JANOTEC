@@ -43,6 +43,7 @@ INSTALLED_APPS = [
     "inventario",
     "secop",
     "asistente",
+    "buzon",
 ]
 
 MIDDLEWARE = [
