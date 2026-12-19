@@ -95,6 +95,12 @@ class ListaSinRepetirTests(Base):
         self.assertIn(f"ticket {t.radicado} listo para programar", r.renglon())
         self.assertEqual(r.accion, "Programar")
 
+    def test_ticket_solo_dice_cuando_se_radico(self):
+        t = self.ticket(self.lopez)
+        texto = programar.por_programar()[0].renglon()
+        self.assertIn(f"Radicado el {timezone.localtime(t.creado):%d/%m}; ticket {t.radicado} listo para programar.", texto)
+        self.assertNotIn("Lo reporta el ticket", texto)
+
     def test_ticket_que_ya_tiene_visita_no_sale(self):
         t = self.ticket(self.fuente)
         Actividad.objects.create(ticket=t, fecha=self.hoy + timedelta(days=3), hora_inicio="08:00", hora_fin="10:00",
