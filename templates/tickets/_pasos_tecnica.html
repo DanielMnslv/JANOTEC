@@ -33,6 +33,11 @@
             <a class="btn btn-outline-primary btn-sm" href="{% url 'cronograma:semana' %}"><i class="bi bi-calendar-week"></i> O programarlo con técnicos en el cronograma</a>
           {% elif p.clave == 'programacion' and user.es_supervisor %}
             <a class="btn btn-accent btn-sm" href="{% url 'cronograma:semana' %}"><i class="bi bi-calendar-week"></i> Llevar al cronograma</a>
+          {% elif p.clave == 'visita' and pasos_tecnica.acta_sin_marcar and not pasos_tecnica.nueva_visita %}
+            {% with a=pasos_tecnica.acta_sin_marcar %}
+            <form method="post" action="{% url 'omitir_paso' ticket.radicado %}">{% csrf_token %}<input type="hidden" name="accion" value="visita_ejecutada"><button class="btn btn-accent btn-sm"><i class="bi bi-check2-square"></i> Ya tiene el acta N° {{ a.numero }}: marcar la visita como ejecutada</button></form>
+            {% if puede_acta %}<a class="btn btn-outline-primary btn-sm" href="{% url 'acta_nueva' ticket.radicado %}"><i class="bi bi-plus-lg"></i> Hacer otra acta (otro día de visita)</a>{% endif %}
+            {% endwith %}
           {% elif p.clave == 'visita' and puede_acta %}
             <a class="btn btn-accent btn-sm" href="{% url 'acta_nueva' ticket.radicado %}"><i class="bi bi-pencil-square"></i> Diligenciar acta de soporte</a>
           {% elif p.clave == 'informe' and puede_informe %}

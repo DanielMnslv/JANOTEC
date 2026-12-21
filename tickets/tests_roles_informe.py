@@ -143,3 +143,21 @@ class ReabrirParaInformeTests(BaseTickets):
         ticket.refresh_from_db()
         self.assertEqual(ticket.estado, E.INFORME)
         self.assertContains(self.client.get(reverse("ticket_detalle", args=[ticket.radicado])), "informe")
+
+
+class ActaSinMarcarTests(BaseTickets):
+    def test_acta_guardada_sin_marcar_ofrece_marcar_la_visita(self):
+        from django.utils import timezone
+
+        from .models import ActaSoporte
+        ticket = self.crear_ticket(sede=self.sede_a, estado=E.EN_CRONOGRAMA, asignado_a=self.agente)
+        ActaSoporte.objects.create(numero=100964, fecha=timezone.now(), empresa=self.emp_a, sede=self.sede_a,
+                                   tecnico=self.agente, actividad="Soporte", sistema="CCTV", diagnostico="Sin visual.",
+                                   resultado="parcial", ticket=ticket, origen=ActaSoporte.Origen.PLATAFORMA)
+        self.client.force_login(self.supervisor)
+        pagina = self.client.get(reverse("ticket_detalle", args=[ticket.radicado]))
+        self.assertContains(pagina, "Ya tiene el acta N° 100964")
+        self.client.post(reverse("omitir_paso", args=[ticket.radicado]), {"accion": "visita_ejecutada"})
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.estado, E.PENDIENTE_VISITA)  # parcial: queda pendiente de nueva visita
+        self.assertNotContains(self.client.get(reverse("ticket_detalle", args=[ticket.radicado])), "Ya tiene el acta N°")

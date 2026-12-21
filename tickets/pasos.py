@@ -103,9 +103,13 @@ def calcular(ticket):
     for i, p in enumerate(pasos, 1):
         p["numero"] = i
     otra_area = EN_OTRA_AREA.get(ticket.estado)
+    # 21/12/2026: el acta ya se guardó pero sin marcar la visita como ejecutada: no se pide otra desde cero
+    acta_sin_marcar = None
+    if actual == "visita" and ticket.estado in (E.EN_CRONOGRAMA, E.AUTORIZADO) and not levantamiento:
+        acta_sin_marcar = ticket.actas.order_by("-fecha", "-numero").first()
     return {"pasos": pasos, "actual": actual, "total": len(pasos), "levantamiento": levantamiento,
             "nueva_visita": ticket.estado == E.PENDIENTE_VISITA, "otra_area": otra_area,
-            "paso": next((p for p in pasos if p["actual"]), None)}
+            "paso": next((p for p in pasos if p["actual"]), None), "acta_sin_marcar": acta_sin_marcar}
 
 
 def listo(ticket, clave):

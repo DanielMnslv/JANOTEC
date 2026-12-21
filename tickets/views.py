@@ -2149,10 +2149,36 @@ def informe_borrador_pdf(request, radicado):
     return respuesta
 
 
+def visita_ejecutada(request, radicado):
+    """21/12/2026: el acta ya se guardó pero sin «Marcar la visita como ejecutada»: el ticket seguía pidiendo el acta.
+    Con la última acta del ticket se avanza igual que al guardarla con la casilla marcada."""
+    ticket = obtener_ticket(request.user, radicado)
+    if not (request.user.es_supervisor or _puede_diligenciar_acta(request.user, ticket)):
+        raise PermissionDenied
+    acta = ticket.actas.order_by("-fecha", "-numero").first()
+    if acta is None or ticket.estado not in (E.EN_CRONOGRAMA, E.AUTORIZADO, E.RECEPCIONADO, E.PENDIENTE_VISITA):
+        messages.error(request, "El ticket no tiene un acta pendiente de marcar como ejecutada.")
+        return redirect(ticket)
+    if _es_levantamiento(ticket):
+        messages.error(request, "Es un levantamiento comercial: después del acta diligencie el informe del requerimiento.")
+        return redirect(ticket)
+    nuevo = E.VISITA_EJECUTADA if acta.resultado == ActaSoporte.Resultado.SOLUCIONADO else E.PENDIENTE_VISITA
+    if etapas.lleva_informe(ticket) and acta.resultado != ActaSoporte.Resultado.PARCIAL:
+        nuevo = E.INFORME
+    with transaction.atomic():
+        seg = ticket.cambiar_estado(nuevo, request.user, f"Visita ejecutada según el acta de soporte N° {acta.numero} · "
+                                                         f"Resultado: {acta.get_resultado_display()}.")
+    notificaciones.actualizacion_para_cliente(ticket, seg)
+    messages.success(request, f"Listo: con el acta N° {acta.numero} el ticket quedó en «{ticket.get_estado_display()}».")
+    return redirect(ticket)
+
+
 @login_required
 @require_POST
 def omitir_paso(request, radicado):
     """Coordinación omite el paso actual del área técnica (con motivo): se habilita el siguiente."""
+    if request.POST.get("accion") == "visita_ejecutada":  # el acta ya está: se marca la visita (sin omitir nada)
+        return visita_ejecutada(request, radicado)
     if not request.user.es_supervisor:
         raise PermissionDenied
     ticket = obtener_ticket(request.user, radicado)
