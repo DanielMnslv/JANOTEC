@@ -352,7 +352,10 @@ public final class MainActivity extends Activity {
 
     private void actHistory() {
         page("Historial de actas", "Hasta 25 actas recientes disponibles en esta agenda");
-        if (agenda.optBoolean("acta_sin_programar")) action("Acta sin visita programada", this::unplannedAct);
+        if (agenda.optBoolean("acta_sin_programar")) {
+            action("Acta sin visita programada", this::unplannedAct);
+            action("Retomar acta guardada", this::unplannedActDrafts);
+        }
         JSONArray entries = agenda.optJSONArray("actas_recientes");
         if (entries == null || entries.length() == 0) label("No hay actas disponibles.", 16, false);
         if (entries != null && entries.length() > 0) {
@@ -412,13 +415,25 @@ public final class MainActivity extends Activity {
             TextView message = label("", 15, false);
             action("Preparar visitas para campo", () -> {
                 JSONObject current = agenda;
+                message.setText("Preparando datos para campo…");
                 network.execute(() -> {
                     try {
                         offline.save(current);
-                        runOnUiThread(() -> message.setText("Visitas guardadas durante tres días en este celular."));
                     } catch (Exception error) {
                         runOnUiThread(() -> message.setText("No se pudieron guardar las visitas en el celular."));
+                        return;
                     }
+                    String feedback = "Visitas guardadas durante tres días en este celular.";
+                    if (current.optBoolean("acta_sin_programar")) {
+                        try {
+                            refreshActCatalog(actCatalogStorage(current));
+                            feedback = "Visitas y catálogo de clientes y sedes guardados durante tres días.";
+                        } catch (Exception error) {
+                            feedback = "Visitas guardadas. No se pudo actualizar el catálogo de clientes y sedes.";
+                        }
+                    }
+                    String result = feedback;
+                    runOnUiThread(() -> message.setText(result));
                 });
             });
             TextView syncStatus = label("", 15, false);
@@ -1560,17 +1575,14 @@ public final class MainActivity extends Activity {
         page("Acta sin visita programada", "Selecciona el cliente y la sede del trabajo");
         TextView status = label("Consultando clientes…", 15, false);
         action("Volver al historial", this::actHistory);
-        String owner = agenda.optString("usuario_id");
-        OfflineAgenda catalog = new OfflineAgenda(this, "catalogo-" +
-                PendingActas.filename(agenda.optString("cuenta_local"), owner));
+        OfflineAgenda catalog = actCatalogStorage(agenda);
         boolean offlineOnly = viewingOffline;
         network.execute(() -> {
             try {
                 JSONObject data = null;
                 if (!offlineOnly) {
                     try {
-                        data = api.actaCatalog();
-                        catalog.save(data);
+                        data = refreshActCatalog(catalog);
                     } catch (Exception error) {
                         android.util.Log.w("JanotecActas", "No se pudo actualizar el catálogo", error);
                     }
@@ -1592,12 +1604,71 @@ public final class MainActivity extends Activity {
         });
     }
 
+    private OfflineAgenda actCatalogStorage(JSONObject ownerAgenda) {
+        return new OfflineAgenda(this, "catalogo-" + PendingActas.filename(
+                ownerAgenda.optString("cuenta_local"), ownerAgenda.optString("usuario_id")));
+    }
+
+    private JSONObject refreshActCatalog(OfflineAgenda catalog) throws Exception {
+        JSONObject data = api.actaCatalog();
+        data.getJSONArray("clientes");
+        catalog.save(data);
+        return data;
+    }
+
+    private void unplannedActDrafts() {
+        page("Actas guardadas", "Actas sin visita programada de este celular");
+        TextView status = label("Consultando borradores…", 15, false);
+        action("Volver al historial", this::actHistory);
+        String account = agenda.optString("cuenta_local");
+        String owner = agenda.optString("usuario_id");
+        network.execute(() -> {
+            java.util.List<JSONObject> drafts = pendingActas.unplannedDrafts(account, owner);
+            runOnUiThread(() -> {
+                if (isDestroyed() || !status.isAttachedToWindow()) return;
+                status.setText(drafts.isEmpty() ? "No hay borradores guardados." : "");
+                for (JSONObject draft : drafts) {
+                    String state = draft.has("error_envio") ? "Requiere revisión"
+                            : draft.optBoolean("pendiente") ? "Pendiente de sincronizar" : "Borrador";
+                    String client = draft.optString("cliente", "Cliente " + draft.optString("empresa"));
+                    String site = draft.optString("nombre_sede");
+                    action(client + (site.isEmpty() ? "" : " · " + site) + "\n" + state, () -> {
+                        try {
+                            actaDraft(new JSONObject().put("radicado", draft.optString("radicado"))
+                                    .put("empresa", draft.optString("empresa")).put("sede_id", draft.optString("sede"))
+                                    .put("version_acta", "sin-programar").put("cliente", client)
+                                    .put("nombre_sede", site).put("ciudad", draft.optString("ciudad")));
+                        } catch (org.json.JSONException error) {
+                            status.setText("No se pudo abrir el borrador.");
+                        }
+                    });
+                }
+            });
+        });
+    }
+
     private void selectUnplannedSite(JSONArray clients) {
         String[] names = new String[clients.length()];
         for (int index = 0; index < names.length; index++) names[index] = clients.optJSONObject(index).optString("nombre");
+        EditText search = input("Buscar cliente o sede", InputType.TYPE_CLASS_TEXT);
         Spinner client = draftChoice("Cliente", names, names, "");
-        action("Elegir sede", () -> {
-            JSONObject company = clients.optJSONObject(client.getSelectedItemPosition());
+        java.util.List<JSONObject> filtered = new java.util.ArrayList<>();
+        java.util.List<String> searchable = new java.util.ArrayList<>();
+        for (int index = 0; index < clients.length(); index++) {
+            JSONObject company = clients.optJSONObject(index);
+            filtered.add(company);
+            StringBuilder terms = new StringBuilder(company.optString("nombre"));
+            JSONArray sites = company.optJSONArray("sedes");
+            if (sites != null) for (int site = 0; site < sites.length(); site++) {
+                terms.append(' ').append(sites.optJSONObject(site).optString("nombre"));
+            }
+            searchable.add(normalizeTicketSearch(terms.toString()));
+        }
+        TextView status = label("", 15, false);
+        Button choose = action("Elegir sede", () -> {
+            int selectedClient = client.getSelectedItemPosition();
+            if (selectedClient < 0 || selectedClient >= filtered.size()) return;
+            JSONObject company = filtered.get(selectedClient);
             JSONArray sites = company.optJSONArray("sedes");
             String[] namesOfSites = new String[(sites == null ? 0 : sites.length()) + 1];
             namesOfSites[0] = "Sin sede específica";
@@ -1612,17 +1683,37 @@ public final class MainActivity extends Activity {
                         try {
                             actaDraft(new JSONObject().put("radicado", "SIN-PROGRAMAR-" + companyId + "-" + siteId)
                                     .put("empresa", companyId).put("sede_id", siteId).put("version_acta", "sin-programar")
-                                    .put("cliente", company.optString("nombre"))
+                                    .put("cliente", company.optString("nombre")).put("nombre_sede", namesOfSites[selected])
                                     .put("ciudad", site.optString("ciudad", company.optString("ciudad"))));
                         } catch (org.json.JSONException error) {
                             Toast.makeText(this, "No se pudo abrir el acta.", Toast.LENGTH_SHORT).show();
                         }
                     }).setNegativeButton("Cancelar", null).show();
         });
+        search.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence text, int start, int before, int count) {
+                String[] words = normalizeTicketSearch(text.toString()).split("\\s+");
+                java.util.List<String> matches = new java.util.ArrayList<>();
+                filtered.clear();
+                for (int index = 0; index < searchable.size(); index++) {
+                    if (!java.util.Arrays.stream(words).allMatch(searchable.get(index)::contains)) continue;
+                    filtered.add(clients.optJSONObject(index));
+                    matches.add(names[index]);
+                }
+                ArrayAdapter<String> adapter = new ArrayAdapter<>(MainActivity.this,
+                        android.R.layout.simple_spinner_item, matches);
+                adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+                client.setAdapter(adapter);
+                choose.setEnabled(!filtered.isEmpty());
+                status.setText(filtered.isEmpty() ? "No hay clientes o sedes que coincidan." : "");
+            }
+            @Override public void afterTextChanged(android.text.Editable text) { }
+        });
     }
 
     private void backFromAct(JSONObject item) {
-        if (item.has("empresa")) unplannedAct();
+        if (item.has("empresa")) actHistory();
         else detail(item);
     }
 
@@ -1785,7 +1876,10 @@ public final class MainActivity extends Activity {
                         .put("consumo_inventario", inventory.snapshot(submit))
                         .put("firma_tecnico", technician.encode()).put("firma_cliente", client.encode())
                         .put("pendiente", submit);
-                if (item.has("empresa")) draft.put("empresa", item.optString("empresa")).put("sede", item.optString("sede_id"));
+                if (item.has("empresa")) {
+                    draft.put("empresa", item.optString("empresa")).put("sede", item.optString("sede_id"))
+                            .put("cliente", item.optString("cliente")).put("nombre_sede", item.optString("nombre_sede"));
+                }
                 if (!submit && saved.has("error_envio")) draft.put("error_envio", saved.optString("error_envio"));
             } catch (IllegalArgumentException error) {
                 draftStatus(status, save, send, version, accountId, error.getMessage());

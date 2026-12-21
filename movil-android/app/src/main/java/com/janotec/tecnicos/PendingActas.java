@@ -41,10 +41,32 @@ final class PendingActas {
         storage.save(draft, Long.MAX_VALUE);
     }
 
+    java.util.List<JSONObject> unplannedDrafts(String account, String accountId) {
+        java.util.List<JSONObject> drafts = new java.util.ArrayList<>();
+        if (account.isEmpty() || accountId.isEmpty()) return drafts;
+        File[] files = draftFiles();
+        if (files == null) return drafts;
+        for (File file : files) {
+            try {
+                JSONObject draft = new OfflineAgenda(context, file.getName()).load();
+                if (draft == null || !accountId.equals(draft.optString("usuario_id"))) continue;
+                String reference = draft.optString("radicado");
+                if (reference.startsWith("SIN-PROGRAMAR-") && draft.has("empresa") && draft.has("sede")
+                        && file.getName().equals(filename(account, reference))) drafts.add(draft);
+            } catch (Exception error) {
+                Log.w("JanotecActas", "No se pudo leer un borrador guardado");
+            }
+        }
+        return drafts;
+    }
+
+    private File[] draftFiles() {
+        return context.getNoBackupFilesDir().listFiles((dir, name) -> name.matches("acta-[a-f0-9-]{36}"));
+    }
+
     Map<String, Integer> synchronize(String account, String accountId, Map<String, String> legacyRadicados,
                                      BooleanSupplier active) {
-        File[] files = context.getNoBackupFilesDir().listFiles((dir, name) ->
-                name.matches("acta-[a-f0-9-]{36}"));
+        File[] files = draftFiles();
         Map<String, Integer> receipts = new HashMap<>();
         if (files == null || accountId.isEmpty()) return receipts;
 

@@ -209,7 +209,13 @@ class ActaMovilTests(ActaBase):
         headers = {"X-Janotec-Envio": envio, "X-Janotec-Usuario": str(self.agente.pk)}
 
         def enviar(sede):
-            datos = {**self.datos_acta(), "empresa": self.emp_a.pk, "sede": sede.pk}
+            datos = {
+                **self.datos_acta(), "empresa": self.emp_a.pk, "sede": sede.pk,
+                "evidencias_proceso": SimpleUploadedFile("proceso.jpg", b"\xff\xd8\xff" + b"1" * 20,
+                                                         content_type="image/jpeg"),
+                "evidencias_resultado": SimpleUploadedFile("resultado.jpg", b"\xff\xd8\xff" + b"2" * 20,
+                                                           content_type="image/jpeg"),
+            }
             return self.client.post(url, datos, headers=headers)
 
         self.assertEqual(enviar(self.sede_b).status_code, 409)
@@ -222,6 +228,11 @@ class ActaMovilTests(ActaBase):
         acta = ActaSoporte.objects.get(envio_campo=envio)
         self.assertIsNone(acta.ticket_id)
         self.assertEqual((acta.empresa, acta.sede, acta.tecnico), (self.emp_a, self.sede_a, self.agente))
+        self.assertEqual(acta.firmas.count(), 2)
+        self.assertEqual(acta.evidencias.count(), 2)
+        self.assertEqual(acta.equipos.get().fotos.count(), 1)
+        self.client.force_login(self.agente2)
+        self.assertEqual(enviar(self.sede_a).status_code, 403)
 
     def test_registro_movil_con_evidencia_firmas_y_reintento(self):
         self.client.force_login(self.agente)
