@@ -67,6 +67,13 @@ final class TicketsApi {
         return new JSONObject(request("/api/tecnicos/v1/visitas/", null));
     }
 
+    synchronized JSONObject returnTicket(String radicado, String stage, String reason) throws Exception {
+        String form = "tramo=" + encode(stage) + "&motivo=" + encode(reason);
+        return new JSONObject(request("/api/tecnicos/v1/visitas/" + encode(radicado) + "/devolver/",
+                form.getBytes(StandardCharsets.UTF_8), "application/x-www-form-urlencoded",
+                Collections.singletonMap("X-CSRFToken", csrfToken())));
+    }
+
     synchronized JSONObject saveReport(String radicado, JSONObject draft) throws Exception {
         if (!radicado.matches("[A-Za-z0-9-]+")) throw new IOException("Radicado inválido.");
         return new JSONObject(request("/api/tecnicos/v1/informes/" + radicado + "/",
@@ -128,16 +135,25 @@ final class TicketsApi {
 
     synchronized byte[] approvedReportPdf(String radicado, String version) throws IOException {
         if (!radicado.matches("[A-Za-z0-9-]+")) throw new IOException("Radicado inválido.");
-        URI uri = URI.create(BASE + "/api/tecnicos/v1/informes/" + radicado + "/pdf/?version=" + encode(version));
+        return downloadPdf("/api/tecnicos/v1/informes/" + radicado + "/pdf/?version=" + encode(version));
+    }
+
+    synchronized byte[] serviceActPdf(int number) throws IOException {
+        if (number <= 0) throw new IOException("Número de acta inválido.");
+        return downloadPdf("/historial/" + number + "/pdf/");
+    }
+
+    private byte[] downloadPdf(String path) throws IOException {
+        URI uri = URI.create(BASE + path);
         HttpURLConnection connection = open(uri);
         try {
             connection.setRequestProperty("Accept", "application/pdf");
             int status = connection.getResponseCode();
             cookies.put(uri, connection.getHeaderFields());
             if (status == 409) throw new IOException("El PDF cambió. Actualiza los tickets para revisar la versión aprobada.");
-            if (status == 401 || status == 403) throw new IOException("Vuelve a iniciar sesión para consultar el PDF.");
+            if (status == 302 || status == 401 || status == 403) throw new IOException("Revisa tu sesión y permisos para consultar el PDF.");
             if (status != 200 || connection.getContentType() == null || !connection.getContentType().startsWith("application/pdf")) {
-                throw new IOException("JANOTEC no encontró el PDF aprobado.");
+                throw new IOException("El PDF no está disponible en JANOTEC.");
             }
             try (InputStream input = connection.getInputStream()) {
                 ByteArrayOutputStream bytes = new ByteArrayOutputStream();
@@ -288,6 +304,7 @@ final class TicketsApi {
                     if (path.startsWith("/api/tecnicos/v1/informes/")) throw new ReportRequiresReview(detail);
                     if (path.equals("/api/tecnicos/v1/horas-extras/")) throw new OvertimeRequiresReview(detail);
                     if (path.equals("/api/tecnicos/v1/viaticos/")) throw new AllowanceRequiresReview(detail);
+                    if (path.endsWith("/devolver/")) throw new IOException(detail);
                     throw new ActaRequiresReview(detail);
                 } catch (org.json.JSONException error) {
                     throw new IOException("El servidor indicó que el borrador requiere revisión.", error);

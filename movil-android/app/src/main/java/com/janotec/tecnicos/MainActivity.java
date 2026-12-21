@@ -105,7 +105,16 @@ public final class MainActivity extends Activity {
     }
 
     private void synchronizePending() {
+        synchronizePending(null);
+    }
+
+    private void synchronizePending(TextView feedback) {
+        if (feedback != null && synchronizing) {
+            feedback.setText("Ya hay una sincronización en curso.");
+            return;
+        }
         if (!foreground || isDestroyed() || viewingOffline || synchronizing || activeAccountId.isEmpty() || agenda == null) return;
+        if (feedback != null) feedback.setText("Reintentando envíos guardados…");
         String id = activeAccountId;
         String account = agenda.optString("cuenta_local");
         Map<String, String> legacyRadicados = new HashMap<>();
@@ -131,6 +140,11 @@ public final class MainActivity extends Activity {
             runOnUiThread(() -> {
                 synchronizing = false;
                 if (isDestroyed() || !foreground || !id.equals(activeAccountId)) return;
+                if (feedback != null && feedback.isAttachedToWindow()) {
+                    int sent = receipts.size() + reports.size() + allowances.size() + (overtime == null ? 0 : 1);
+                    feedback.setText(sent == 0 ? "Este intento no registró envíos. Revisa el estado en cada formulario."
+                            : "Envíos registrados en este intento: " + sent);
+                }
                 if (receipts.size() == 1) {
                     Toast.makeText(this, "Acta N.º " + receipts.values().iterator().next() + " registrada.",
                             Toast.LENGTH_LONG).show();
@@ -191,7 +205,7 @@ public final class MainActivity extends Activity {
                 try {
                     JSONObject result = api.signIn(username, secret);
                     result.put("cuenta_local", username);
-                    offline.clear();
+                    refreshPreparedAgenda(result);
                     runOnUiThread(() -> {
                         if (isDestroyed()) return;
                         password.setText("");
@@ -234,17 +248,14 @@ public final class MainActivity extends Activity {
         TextView status = label("", 15, false);
         if (!viewingOffline) action("Actualizar", () -> {
             status.setText("Actualizando…");
+            String account = agenda.optString("cuenta_local");
             network.execute(() -> {
                 try {
                     JSONObject result = api.visits();
+                    result.put("cuenta_local", account);
+                    refreshPreparedAgenda(result);
                     runOnUiThread(() -> {
                         if (isDestroyed() || !status.isAttachedToWindow()) return;
-                        try {
-                            result.put("cuenta_local", agenda.optString("cuenta_local"));
-                        } catch (org.json.JSONException error) {
-                            status.setText("No se pudo actualizar la cuenta de la agenda.");
-                            return;
-                        }
                         agenda = result;
                         visits();
                     });
@@ -255,15 +266,59 @@ public final class MainActivity extends Activity {
         });
         JSONArray items = agenda.optJSONArray("visitas");
         if (items == null || items.length() == 0) label("No tienes visitas abiertas.", 18, false);
-        if (items != null) {
+        if (items != null && items.length() > 0) {
+            EditText search = input("Buscar por radicado, asunto, cliente o sede", InputType.TYPE_CLASS_TEXT);
+            Map<Button, String> searchable = new java.util.LinkedHashMap<>();
+            Map<Button, TextView> summaries = new HashMap<>();
             for (int index = 0; index < items.length(); index++) {
                 JSONObject item = items.optJSONObject(index);
                 if (item == null) continue;
-                action(item.optString("asunto") + "\n" + item.optString("radicado"), () -> detail(item));
-                label(item.optString("estado") + "  ·  " + item.optString("cliente"), 15, false);
+                Button ticket = action(item.optString("asunto") + "\n" + item.optString("radicado"), () -> detail(item));
+                summaries.put(ticket, label(item.optString("estado") + "  ·  " + item.optString("cliente"), 15, false));
+                searchable.put(ticket, normalizeTicketSearch(String.join(" ", item.optString("radicado"),
+                        item.optString("asunto"), item.optString("cliente"), item.optString("sede"))));
             }
+            TextView empty = label("No hay coincidencias en las visitas disponibles.", 16, false);
+            empty.setVisibility(View.GONE);
+            search.addTextChangedListener(new android.text.TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) { }
+                @Override public void onTextChanged(CharSequence text, int start, int before, int count) {
+                    String[] terms = normalizeTicketSearch(text.toString()).split("\\s+");
+                    boolean found = false;
+                    for (Map.Entry<Button, String> entry : searchable.entrySet()) {
+                        boolean visible = java.util.Arrays.stream(terms).allMatch(entry.getValue()::contains);
+                        int visibility = visible ? View.VISIBLE : View.GONE;
+                        entry.getKey().setVisibility(visibility);
+                        summaries.get(entry.getKey()).setVisibility(visibility);
+                        found |= visible;
+                    }
+                    empty.setVisibility(found ? View.GONE : View.VISIBLE);
+                }
+                @Override public void afterTextChanged(android.text.Editable text) { }
+            });
         }
         if (!viewingOffline) action("Cerrar sesión", this::logout);
+    }
+
+    private static String normalizeTicketSearch(String text) {
+        return java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFD)
+                .replaceAll("\\p{M}+", "").toLowerCase(Locale.ROOT).trim();
+    }
+
+    private void refreshPreparedAgenda(JSONObject fresh) {
+        try {
+            JSONObject saved = offline.load();
+            if (saved == null) return;
+            String owner = fresh.optString("usuario_id");
+            if (owner.isEmpty() || !owner.equals(saved.optString("usuario_id"))) {
+                offline.clear();
+                return;
+            }
+            offline.save(fresh);
+        } catch (Exception error) {
+            offline.clear();
+            android.util.Log.w("JanotecAgenda", "No se pudo actualizar la agenda guardada", error);
+        }
     }
 
     private void navigation() {
@@ -277,7 +332,45 @@ public final class MainActivity extends Activity {
         addTab(row, "Informes", this::reports);
         if (agenda.optJSONObject("roles_horas_extras") != null) action("Horas extras", this::overtime);
         if (agenda.optJSONObject("conceptos_viaticos") != null) action("Viáticos", this::allowances);
+        if (agenda.optJSONArray("actas_recientes") != null) action("Historial de actas", this::actHistory);
         if (viewingOffline) action("Volver a ingresar", this::login);
+    }
+
+    private void actHistory() {
+        page("Historial de actas", "Hasta 25 actas recientes disponibles en esta agenda");
+        JSONArray entries = agenda.optJSONArray("actas_recientes");
+        if (entries == null || entries.length() == 0) label("No hay actas disponibles.", 16, false);
+        if (entries != null) for (int index = 0; index < entries.length(); index++) {
+            JSONObject act = entries.optJSONObject(index);
+            if (act == null) continue;
+            action("Acta " + act.optString("numero") + " · " + act.optString("cliente")
+                    + "\n" + act.optString("fecha"), () -> actHistoryDetail(act));
+        }
+        action("Volver a Mi día", () -> schedule(true));
+    }
+
+    private void actHistoryDetail(JSONObject act) {
+        page("Acta " + act.optString("numero"), act.optString("fecha") + " · " + act.optString("cliente"));
+        detailLine(act.optString("sede"));
+        detailLine(act.optString("tecnico"));
+        detailLine(act.optString("actividad"));
+        detailLine(act.optString("sistema"));
+        detailLine(act.optString("resultado"));
+        if (!act.optString("diagnostico").isEmpty()) {
+            label("Diagnóstico", 18, true);
+            detailLine(act.optString("diagnostico"));
+        }
+        if (!act.optString("observaciones").isEmpty()) {
+            label("Observaciones", 18, true);
+            detailLine(act.optString("observaciones"));
+        }
+        int number = act.optInt("numero");
+        if (number > 0) action("Ver PDF del acta", () -> {
+            String filename = "pdf-acta-" + PendingReports.filename(agenda.optString("cuenta_local"), String.valueOf(number));
+            openCachedPdf("PDF del acta", "Acta " + number, filename, String.valueOf(number),
+                    () -> api.serviceActPdf(number), () -> actHistoryDetail(act));
+        });
+        action("Volver al historial", this::actHistory);
     }
 
     private void addTab(LinearLayout row, String text, Runnable handler) {
@@ -305,6 +398,8 @@ public final class MainActivity extends Activity {
                     }
                 });
             });
+            TextView syncStatus = label("", 15, false);
+            action("Reintentar envíos pendientes", () -> synchronizePending(syncStatus));
         }
         JSONArray items = agenda.optJSONArray("cronograma");
         String lastDate = "";
@@ -380,7 +475,52 @@ public final class MainActivity extends Activity {
         if (!agenda.optString("cuenta_local").isEmpty()) {
             action("Abrir borrador de acta", () -> actaDraft(item));
         }
+        JSONObject options = item.optJSONObject("devoluciones");
+        if (!viewingOffline && options != null && options.length() > 0) {
+            action("Devolver ticket", () -> returnTicket(item, options));
+        }
         action("Volver a mis visitas", this::visits);
+    }
+
+    private void returnTicket(JSONObject ticket, JSONObject options) {
+        String radicado = ticket.optString("radicado");
+        page("Devolver ticket", radicado);
+        java.util.List<String> stages = new java.util.ArrayList<>();
+        options.keys().forEachRemaining(stages::add);
+        String[] values = stages.toArray(new String[0]);
+        String[] labels = stages.stream().map(options::optString).toArray(String[]::new);
+        Spinner destination = draftChoice("Área que recibe el ticket", labels, values, values[0]);
+        EditText reason = draftField("Qué falta o hay que corregir", "");
+        TextView status = label("", 15, false);
+        Button send = action("Confirmar devolución", () -> { });
+        send.setOnClickListener(view -> {
+            String explanation = reason.getText().toString().trim();
+            if (explanation.length() < 10) {
+                status.setText("Escribe un motivo de al menos 10 caracteres.");
+                return;
+            }
+            String stage = values[destination.getSelectedItemPosition()];
+            send.setEnabled(false);
+            status.setText("Registrando devolución…");
+            network.execute(() -> {
+                try {
+                    JSONObject receipt = api.returnTicket(radicado, stage, explanation);
+                    runOnUiThread(() -> {
+                        ticket.remove("devoluciones");
+                        if (!status.isAttachedToWindow()) return;
+                        page("Ticket devuelto", radicado);
+                        detailLine(receipt.optString("destino"));
+                        action("Volver a mis visitas", this::visits);
+                    });
+                } catch (Exception error) {
+                    runOnUiThread(() -> {
+                        status.setText(message(error));
+                        send.setEnabled(true);
+                    });
+                }
+            });
+        });
+        action("Volver al ticket", () -> detail(ticket));
     }
 
     private void reports() {
@@ -1225,14 +1365,20 @@ public final class MainActivity extends Activity {
     private void openApprovedPdf(JSONObject item, String version) {
         String radicado = item.optString("radicado");
         String filename = "pdf-" + PendingReports.filename(agenda.optString("cuenta_local"), radicado);
+        openCachedPdf("PDF aprobado", radicado, filename, version,
+                () -> api.approvedReportPdf(radicado, version), () -> reportDraft(item));
+    }
+
+    private void openCachedPdf(String title, String reference, String filename, String version,
+                               java.util.concurrent.Callable<byte[]> download, Runnable back) {
         OfflineAgenda storage = new OfflineAgenda(this, filename);
         Network active = connectivity.getActiveNetwork();
         NetworkCapabilities capabilities = active == null ? null : connectivity.getNetworkCapabilities(active);
         boolean offlineOnly = viewingOffline || capabilities == null
                 || !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
-        page("PDF aprobado", radicado);
+        page(title, reference);
         TextView status = label("Abriendo el documento…", 15, false);
-        action("Volver al informe", () -> reportDraft(item));
+        action("Volver", back);
         network.execute(() -> {
             try {
                 byte[] document;
@@ -1243,11 +1389,11 @@ public final class MainActivity extends Activity {
                     }
                     document = Base64.decode(cached.getString("pdf"), Base64.DEFAULT);
                 } else {
-                    document = api.approvedReportPdf(radicado, version);
+                    document = download.call();
                 }
                 runOnUiThread(() -> {
                     if (isDestroyed() || !status.isAttachedToWindow()) return;
-                    status.setText(offlineOnly ? "Copia guardada en el celular" : "Versión aprobada en JANOTEC");
+                    status.setText(offlineOnly ? "Copia guardada en el celular" : "Documento consultado en JANOTEC");
                     if (!offlineOnly) action("Guardar PDF para consultar sin señal", () -> {
                         status.setText("Guardando PDF…");
                         network.execute(() -> {

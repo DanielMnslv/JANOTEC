@@ -47,6 +47,20 @@ class DevolucionesTests(BaseComercial):
         return self.client.post(reverse("devolver_ticket", args=[t.radicado]), {"tramo": tramo, "motivo": motivo})
 
     # --- Técnica → comercial ------------------------------------------------------------
+    def test_devolucion_movil_valida_y_registra_una_sola_vez(self):
+        ticket = self.en_levantamiento()
+        url = reverse("movil_devolver_ticket", args=[ticket.radicado])
+        data = {"tramo": D.A_COMERCIAL, "motivo": MOTIVO}
+        self.client.logout()
+        self.assertEqual(self.client.post(url, data).status_code, 401)
+        self.client.force_login(self.coord)
+        self.assertEqual(self.client.post(url, {**data, "motivo": "corto"}).status_code, 422)
+        self.assertEqual(self.client.post(url, data).status_code, 200)
+        self.assertIn(self.client.post(url, data).status_code, (404, 422))
+        self.assertEqual(ticket.devoluciones.count(), 1)
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.area, T.Area.COMERCIAL)
+
     def test_tecnica_devuelve_a_comercial_y_se_cierra_al_pedir_otra_vez_el_levantamiento(self):
         t = self.en_levantamiento()
         self.client.force_login(self.coord)

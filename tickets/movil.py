@@ -3,6 +3,7 @@ import json
 from uuid import UUID
 
 from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.http import FileResponse, JsonResponse
 from django.db.models import Q
@@ -18,10 +19,10 @@ from cronograma.forms import CierreHorasExtraForm, ReporteHorasExtraForm
 from cronograma.models import Actividad, ReporteHorasExtra, SolicitudViaticos
 from inventario.servicios import en_poder_de
 
-from . import informe as informes, notificaciones
+from . import devoluciones, informe as informes, notificaciones
 from .forms import InformeBorradorForm
 from .models import ActaSoporte, InformeBorrador, Seguimiento, Ticket
-from .permisos import tickets_visibles
+from .permisos import actas_visibles, tickets_visibles
 from .views import (
     _adjuntar_informe_aprobado, _confirmar_entrega_informe_cliente, _informe_abierto,
     _puede_diligenciar_acta, _puede_entregar_informe, _version_visita,
@@ -53,6 +54,18 @@ def visitas(request):
         "horas_extras": _horas_propias(request.user, hoy),
         "viaticos": _viaticos_propios(request.user),
         "conceptos_viaticos": dict(SolicitudViaticos.CONCEPTOS),
+        "actas_recientes": [{
+            "numero": acta.numero,
+            "fecha": timezone.localtime(acta.fecha).date().isoformat(),
+            "cliente": acta.empresa.razon_social,
+            "sede": str(acta.sede) if acta.sede_id else acta.sede_texto,
+            "tecnico": acta.tecnico_texto or (str(acta.tecnico) if acta.tecnico_id else ""),
+            "actividad": acta.actividad,
+            "sistema": acta.sistema,
+            "resultado": acta.get_resultado_display(),
+            "diagnostico": acta.diagnostico,
+            "observaciones": acta.observaciones,
+        } for acta in actas_visibles(request.user).order_by("-fecha", "-pk")[:25]],
         "inventario": {
             "activos": [{"id": activo.pk, "placa": activo.placa, "nombre": activo.descripcion_corta}
                         for activo in activos],
@@ -83,10 +96,32 @@ def visitas(request):
             "ciudad": (ticket.sede.ciudad if ticket.sede else "") or ticket.empresa.ciudad,
             "recibio": ticket.contacto_nombre,
             "version_acta": _version_visita(ticket) if _puede_diligenciar_acta(request.user, ticket) else "",
+            "devoluciones": {tramo: info["a"] for tramo, info in devoluciones.opciones(ticket, request.user)},
             "informe": (_datos_informe(ticket, informes.vigente(ticket), request.user)
                         if _informe_abierto(ticket) and _puede_entregar_informe(request.user, ticket) else None),
         } for ticket in tickets],
     })
+
+
+@never_cache
+@require_http_methods(["POST"])
+def devolver_ticket(request, radicado):
+    if not request.user.is_authenticated:
+        return JsonResponse({"error": "Inicia sesión para devolver el ticket."}, status=401)
+    if not request.user.es_personal or not request.user.es_interno:
+        return JsonResponse({"error": "Esta cuenta no puede devolver tickets."}, status=403)
+    tramo = request.POST.get("tramo", "")
+    motivo = request.POST.get("motivo", "")
+    with transaction.atomic():
+        ticket = get_object_or_404(
+            Ticket.objects.select_for_update().filter(pk__in=tickets_visibles(request.user).values("pk")),
+            radicado=radicado,
+        )
+        try:
+            devolucion = devoluciones.devolver(ticket, request.user, tramo, motivo)
+        except ValidationError as error:
+            return JsonResponse({"error": " ".join(error.messages)}, status=422)
+    return JsonResponse({"id": devolucion.pk, "destino": devoluciones.INFO[tramo]["a"]})
 
 
 def _datos_viaticos(solicitud):
