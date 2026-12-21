@@ -6,6 +6,9 @@ mueven y no se borran. El buzón sigue igual para quien lo abra en el webmail.
 Variables del .env del servidor (la clave nunca va en el código):
     BUZON_IMAP_HOST        servidor IMAP (p. ej. el del webmail; en el mismo Plesk puede ser 127.0.0.1)
     BUZON_IMAP_PUERTO      993 por defecto (SSL); 143 con BUZON_IMAP_SSL=0 usa STARTTLS
+    BUZON_IMAP_SSL         1 por defecto. Con 0 y el host 127.0.0.1 (el correo en el mismo servidor que la
+                           plataforma), la conexión va por dentro del servidor, sin salir a la red: no usa
+                           certificado, así que un certificado vencido o con otro nombre no la detiene.
     BUZON_IMAP_USUARIO     el correo completo del buzón del Coordinador TIC
     BUZON_IMAP_CLAVE       su contraseña
     BUZON_IMAP_CARPETA     INBOX por defecto
@@ -33,7 +36,8 @@ def configuracion():
         "host": os.environ.get("BUZON_IMAP_HOST", "").strip(),
         "puerto": int(os.environ.get("BUZON_IMAP_PUERTO", "") or (993 if _ssl() else 143)),
         "usuario": os.environ.get("BUZON_IMAP_USUARIO", "").strip(),
-        "clave": os.environ.get("BUZON_IMAP_CLAVE", ""),
+        # Sin saltos de línea sobrantes: un .env guardado desde Windows deja un «\r» al final que rompe el LOGIN
+        "clave": os.environ.get("BUZON_IMAP_CLAVE", "").strip("\r\n"),
         "carpeta": os.environ.get("BUZON_IMAP_CARPETA", "").strip() or "INBOX",
         "certificado": os.environ.get("BUZON_IMAP_CERTIFICADO_NOMBRE", "").strip(),
     }
@@ -68,6 +72,14 @@ class _IMAPConNombre(imaplib.IMAP4_SSL):
         return self.ssl_context.wrap_socket(sock, server_hostname=self._nombre)
 
 
+LOCALES = {"127.0.0.1", "::1", "localhost"}
+
+
+def es_local(host):
+    """El correo está en el mismo servidor: la conexión no sale de la máquina."""
+    return host.strip().lower() in LOCALES
+
+
 def conectar():
     c = configuracion()
     contexto = ssl.create_default_context()  # siempre valida el certificado
@@ -76,11 +88,33 @@ def conectar():
             conexion = _IMAPConNombre(c["host"], c["puerto"], c["certificado"], contexto, 30)
         else:
             conexion = imaplib.IMAP4_SSL(c["host"], c["puerto"], ssl_context=contexto, timeout=30)
+    elif es_local(c["host"]):
+        # 21/12/2026: dentro del mismo servidor no hace falta cifrar (nada sale a la red), así que no depende
+        # del certificado del correo. Solo para 127.0.0.1: a cualquier otro host se exige STARTTLS.
+        conexion = imaplib.IMAP4(c["host"], c["puerto"], timeout=30)
     else:
         conexion = imaplib.IMAP4(c["host"], c["puerto"], timeout=30)
         conexion.starttls(ssl_context=contexto)
-    conexion.login(c["usuario"], c["clave"])
+    entrar(conexion, c["usuario"], c["clave"])
     return conexion, c["carpeta"]
+
+
+class DatosInvalidos(imaplib.IMAP4.error):
+    """El usuario del .env no parece un correo (espacios, comillas o sin @)."""
+
+
+def entrar(conexion, usuario, clave):
+    """Inicia sesión. 21/12/2026: con AUTHENTICATE PLAIN si el servidor lo ofrece, porque así la clave viaja tal cual
+    (con tildes, comillas, espacios o símbolos) y no rompe el comando como puede pasar con LOGIN."""
+    if " " in usuario or '"' in usuario or "@" not in usuario:
+        raise DatosInvalidos("BUZON_IMAP_USUARIO debe ser solo el correo completo del buzón, sin espacios ni "
+                             "comillas (p. ej. nombre@dominio.com).")
+    capacidades = [str(x).upper() for x in getattr(conexion, "capabilities", ()) or ()]
+    if "AUTH=PLAIN" in capacidades:
+        plano = b"\0" + usuario.encode("utf-8") + b"\0" + clave.encode("utf-8")
+        conexion.authenticate("PLAIN", lambda _reto: plano)
+    else:
+        conexion.login(usuario, clave)
 
 
 def _uidvalidity(conexion):

@@ -139,8 +139,12 @@ class PorProgramar:
 
     def renglon(self):
         """Una línea para el correo diario y las alertas, sin «Etiqueta: valor» (la plantilla lo volvería tabla)."""
-        verbo = "Lo reportan" if " y " in self.fuentes else "Lo reporta"
-        texto = f"{self.lugar} — {self.que}. {verbo} {self.fuentes}, desde el {self.desde:%d/%m}; {self.paso}."
+        if self.correos or self.novedades:
+            verbo = "Lo reportan" if " y " in self.fuentes else "Lo reporta"
+            origen = f"{verbo} {self.fuentes}, desde el {self.desde:%d/%m}"
+        else:  # solo el ticket: se dice cuándo se radicó
+            origen = f"Radicado el {self.desde:%d/%m}"
+        texto = f"{self.lugar} — {self.que}. {origen}; {self.paso}."
         return " ".join(texto.replace(": ", " — ").split())
 
 
