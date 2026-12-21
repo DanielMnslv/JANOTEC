@@ -278,8 +278,26 @@ class ConexionTests(TestCase):
         imap4, falso = self.conectar("127.0.0.1")
         imap4.assert_called_once_with("127.0.0.1", 143, timeout=30)
         falso.starttls.assert_not_called()
-        falso.login.assert_called_once_with("buzon@ejemplo.test", "x")
+        falso.login.assert_called_once_with("buzon@ejemplo.test", "x")  # sin AUTH=PLAIN, LOGIN
 
     def test_otro_host_sigue_exigiendo_starttls(self):
         _imap4, falso = self.conectar("mail.ejemplo.test")
         falso.starttls.assert_called_once()
+
+    def test_con_auth_plain_la_clave_viaja_tal_cual(self):
+        from . import imap
+        falso = mock.MagicMock(capabilities=("IMAP4REV1", "AUTH=PLAIN"))
+        imap.entrar(falso, "buzon@ejemplo.test", 'cl"ave ñ#')
+        _mecanismo, respuesta = falso.authenticate.call_args[0]
+        self.assertEqual(respuesta(b""), b"\0buzon@ejemplo.test\0" + 'cl"ave ñ#'.encode())
+        falso.login.assert_not_called()
+
+    def test_quita_el_salto_de_linea_de_windows_en_la_clave(self):
+        from . import imap
+        with mock.patch.dict(os.environ, dict(self.BASE, BUZON_IMAP_HOST="127.0.0.1", BUZON_IMAP_CLAVE="secreta\r")):
+            self.assertEqual(imap.configuracion()["clave"], "secreta")
+
+    def test_usuario_que_no_es_un_correo_avisa_claro(self):
+        from . import imap
+        with self.assertRaisesMessage(imap.DatosInvalidos, "BUZON_IMAP_USUARIO"):
+            imap.entrar(mock.MagicMock(), "el correo completo del Coordinador", "x")

@@ -36,7 +36,8 @@ def configuracion():
         "host": os.environ.get("BUZON_IMAP_HOST", "").strip(),
         "puerto": int(os.environ.get("BUZON_IMAP_PUERTO", "") or (993 if _ssl() else 143)),
         "usuario": os.environ.get("BUZON_IMAP_USUARIO", "").strip(),
-        "clave": os.environ.get("BUZON_IMAP_CLAVE", ""),
+        # Sin saltos de línea sobrantes: un .env guardado desde Windows deja un «\r» al final que rompe el LOGIN
+        "clave": os.environ.get("BUZON_IMAP_CLAVE", "").strip("\r\n"),
         "carpeta": os.environ.get("BUZON_IMAP_CARPETA", "").strip() or "INBOX",
         "certificado": os.environ.get("BUZON_IMAP_CERTIFICADO_NOMBRE", "").strip(),
     }
@@ -94,8 +95,26 @@ def conectar():
     else:
         conexion = imaplib.IMAP4(c["host"], c["puerto"], timeout=30)
         conexion.starttls(ssl_context=contexto)
-    conexion.login(c["usuario"], c["clave"])
+    entrar(conexion, c["usuario"], c["clave"])
     return conexion, c["carpeta"]
+
+
+class DatosInvalidos(imaplib.IMAP4.error):
+    """El usuario del .env no parece un correo (espacios, comillas o sin @)."""
+
+
+def entrar(conexion, usuario, clave):
+    """Inicia sesión. 21/12/2026: con AUTHENTICATE PLAIN si el servidor lo ofrece, porque así la clave viaja tal cual
+    (con tildes, comillas, espacios o símbolos) y no rompe el comando como puede pasar con LOGIN."""
+    if " " in usuario or '"' in usuario or "@" not in usuario:
+        raise DatosInvalidos("BUZON_IMAP_USUARIO debe ser solo el correo completo del buzón, sin espacios ni "
+                             "comillas (p. ej. nombre@dominio.com).")
+    capacidades = [str(x).upper() for x in getattr(conexion, "capabilities", ()) or ()]
+    if "AUTH=PLAIN" in capacidades:
+        plano = b"\0" + usuario.encode("utf-8") + b"\0" + clave.encode("utf-8")
+        conexion.authenticate("PLAIN", lambda _reto: plano)
+    else:
+        conexion.login(usuario, clave)
 
 
 def _uidvalidity(conexion):
