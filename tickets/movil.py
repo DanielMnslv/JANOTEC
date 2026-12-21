@@ -6,13 +6,14 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.http import FileResponse, JsonResponse
-from django.db.models import Q
+from django.db.models import Prefetch, Q
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_http_methods
 
+from accounts.models import Empresa, Sede
 from comercial import servicios as comercial
 from cronograma import horas_validacion, viaticos as solicitudes_viaticos
 from cronograma.forms import CierreHorasExtraForm, ReporteHorasExtraForm
@@ -24,6 +25,7 @@ from .forms import InformeBorradorForm
 from .models import ActaSoporte, InformeBorrador, Seguimiento, Ticket
 from .permisos import actas_visibles, tickets_visibles
 from .views import (
+    _diligenciar_acta,
     _adjuntar_informe_aprobado, _confirmar_entrega_informe_cliente, _informe_abierto,
     _puede_diligenciar_acta, _puede_entregar_informe, _version_visita,
 )
@@ -50,6 +52,7 @@ def visitas(request):
         "usuario_id": request.user.pk,
         "cargo": request.user.cargo,
         "tipos_acta": ActaSoporte.ACTIVIDADES,
+        "acta_sin_programar": True,
         "roles_horas_extras": dict(ReporteHorasExtra.Rol.choices),
         "horas_extras": _horas_propias(request.user, hoy),
         "viaticos": _viaticos_propios(request.user),
@@ -122,6 +125,51 @@ def devolver_ticket(request, radicado):
         except ValidationError as error:
             return JsonResponse({"error": " ".join(error.messages)}, status=422)
     return JsonResponse({"id": devolucion.pk, "destino": devoluciones.INFO[tramo]["a"]})
+
+
+@never_cache
+@require_http_methods(["GET", "POST"])
+def acta_sin_programar(request):
+    if not request.user.is_authenticated:
+        return JsonResponse({"error": "Inicia sesión para diligenciar el acta."}, status=401)
+    if not request.user.es_personal:
+        return JsonResponse({"error": "Esta cuenta no puede diligenciar actas."}, status=403)
+    empresas = Empresa.objects.filter(activa=True)
+    if request.method == "GET":
+        sedes = Prefetch("sedes", queryset=Sede.objects.filter(activa=True).order_by("nombre", "pk"))
+        return JsonResponse({"clientes": [{
+            "id": empresa.pk, "nombre": empresa.razon_social, "ciudad": empresa.ciudad,
+            "sedes": [{"id": sede.pk, "nombre": sede.nombre, "ciudad": sede.ciudad}
+                      for sede in empresa.sedes.all()],
+        } for empresa in empresas.order_by("razon_social", "pk").prefetch_related(sedes)]})
+
+    if request.session.get("actuar_como_original") or request.headers.get("X-Janotec-Usuario") != str(request.user.pk):
+        return JsonResponse({"error": "Abra la cuenta que preparó el acta."}, status=403)
+    try:
+        envio = UUID(request.headers.get("X-Janotec-Envio", ""))
+        empresa_id = int(request.POST.get("empresa", ""))
+        sede_id = int(request.POST.get("sede", ""))
+    except ValueError:
+        return JsonResponse({"error": "Revise el identificador del envío, el cliente y la sede."}, status=422)
+    if not (0 < empresa_id < 2**63 and 0 <= sede_id < 2**63):
+        return JsonResponse({"error": "Seleccione un cliente y una sede válidos."}, status=422)
+
+    with transaction.atomic():
+        get_user_model().objects.select_for_update().get(pk=request.user.pk)
+        acta = ActaSoporte.objects.filter(envio_campo=envio).first()
+        if acta:
+            if (acta.tecnico_id == request.user.pk and acta.ticket_id is None
+                    and acta.empresa_id == empresa_id and (acta.sede_id or 0) == sede_id):
+                return JsonResponse({"numero": acta.numero, "url": acta.get_absolute_url()})
+            return JsonResponse({"error": "El identificador pertenece a otro envío."}, status=409)
+        empresa = empresas.filter(pk=empresa_id).first()
+        sede = empresa.sedes.filter(pk=sede_id, activa=True).first() if empresa and sede_id else None
+        if empresa is None or (sede_id and sede is None):
+            return JsonResponse({"error": "El cliente o la sede ya no está disponible. Actualice el catálogo."}, status=409)
+        try:
+            return _diligenciar_acta(request, empresa, sede, envio_campo=envio)
+        except ValidationError as error:
+            return JsonResponse({"error": " ".join(error.messages)}, status=422)
 
 
 def _datos_viaticos(solicitud):

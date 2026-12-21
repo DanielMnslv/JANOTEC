@@ -19,6 +19,21 @@ from .tests import ActaBase, BaseTickets, E
 
 
 class VisitasMovilesTests(BaseTickets):
+    def test_historial_movil_respeta_el_alcance_del_tecnico(self):
+        self.crear_ticket(asignado_a=self.agente, estado=E.AUTORIZADO)
+        ahora = timezone.now()
+        ActaSoporte.objects.create(numero=101, empresa=self.emp_b, tecnico=self.agente, fecha=ahora)
+        ActaSoporte.objects.create(numero=102, empresa=self.emp_a, tecnico=self.agente2, fecha=ahora,
+                                  diagnostico="Cámara revisada")
+        ActaSoporte.objects.create(numero=103, empresa=self.emp_b, tecnico=self.agente2, fecha=ahora)
+        self.client.force_login(self.agente)
+        respuesta = self.client.get(reverse("movil_visitas"))
+        self.assertEqual(respuesta.status_code, 200)
+        actas = respuesta.json()["actas_recientes"]
+        self.assertEqual([acta["numero"] for acta in actas], [102, 101])
+        self.assertEqual(actas[0]["diagnostico"], "Cámara revisada")
+        self.assertEqual(self.client.get(reverse("acta_pdf", args=[103])).status_code, 404)
+
     def test_viaticos_moviles_muestran_solo_los_propios_y_el_reintento_no_avisa_dos_veces(self):
         propio = self.crear_ticket(asignado_a=self.agente, estado=E.AUTORIZADO)
         ajeno = self.crear_ticket(asignado_a=self.agente2, estado=E.AUTORIZADO)
@@ -181,6 +196,33 @@ class VisitasMovilesTests(BaseTickets):
 
 
 class ActaMovilTests(ActaBase):
+    def test_acta_sin_programar_catalogo_y_reintento(self):
+        url = reverse("movil_acta_sin_programar")
+        self.assertEqual(self.client.get(url).status_code, 401)
+        self.client.force_login(self.cli_a)
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.client.force_login(self.agente)
+        clientes = self.client.get(url).json()["clientes"]
+        cliente = next(item for item in clientes if item["id"] == self.emp_a.pk)
+        self.assertEqual([sede["id"] for sede in cliente["sedes"]], [self.sede_a.pk])
+        envio = str(uuid4())
+        headers = {"X-Janotec-Envio": envio, "X-Janotec-Usuario": str(self.agente.pk)}
+
+        def enviar(sede):
+            datos = {**self.datos_acta(), "empresa": self.emp_a.pk, "sede": sede.pk}
+            return self.client.post(url, datos, headers=headers)
+
+        self.assertEqual(enviar(self.sede_b).status_code, 409)
+        with patch("tickets.notificaciones.acta_registrada") as notificar:
+            with self.captureOnCommitCallbacks(execute=True):
+                respuesta = enviar(self.sede_a)
+                self.assertEqual(respuesta.status_code, 200, respuesta.content)
+                self.assertEqual(enviar(self.sede_a).json(), respuesta.json())
+            notificar.assert_called_once()
+        acta = ActaSoporte.objects.get(envio_campo=envio)
+        self.assertIsNone(acta.ticket_id)
+        self.assertEqual((acta.empresa, acta.sede, acta.tecnico), (self.emp_a, self.sede_a, self.agente))
+
     def test_registro_movil_con_evidencia_firmas_y_reintento(self):
         self.client.force_login(self.agente)
         agenda = self.client.get(reverse("movil_visitas")).json()

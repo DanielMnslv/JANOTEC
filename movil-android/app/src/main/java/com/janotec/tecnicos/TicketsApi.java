@@ -169,10 +169,19 @@ final class TicketsApi {
         }
     }
 
+    synchronized JSONObject actaCatalog() throws Exception {
+        return new JSONObject(request("/api/tecnicos/v1/actas/sin-programar/", null));
+    }
+
     synchronized JSONObject sendActa(String radicado, JSONObject draft) throws Exception {
         if (!radicado.matches("[A-Za-z0-9-]+")) throw new IOException("Radicado inválido.");
+        boolean unplanned = radicado.startsWith("SIN-PROGRAMAR-");
         String boundary = "JANOTEC-" + java.util.UUID.randomUUID();
         ByteArrayOutputStream body = new ByteArrayOutputStream();
+        if (unplanned) {
+            part(body, boundary, "empresa", draft.getString("empresa"));
+            part(body, boundary, "sede", draft.getString("sede"));
+        }
         for (String name : new String[]{"diagnostico", "observaciones", "recibio", "ciudad", "actividad",
                 "sistema", "modalidad", "resultado", "cargo_tecnico", "cargo_recibio", "copia_correo"}) {
             part(body, boundary, name, draft.optString(name));
@@ -207,8 +216,9 @@ final class TicketsApi {
         headers.put("X-CSRFToken", csrfToken());
         headers.put("X-Janotec-Envio", draft.getString("envio"));
         headers.put("X-Janotec-Usuario", draft.getString("usuario_id"));
-        headers.put("X-Janotec-Visita", draft.getString("version"));
-        return new JSONObject(request("/ticket/" + radicado + "/acta/", body.toByteArray(),
+        if (!unplanned) headers.put("X-Janotec-Visita", draft.getString("version"));
+        String path = unplanned ? "/api/tecnicos/v1/actas/sin-programar/" : "/ticket/" + radicado + "/acta/";
+        return new JSONObject(request(path, body.toByteArray(),
                 "multipart/form-data; boundary=" + boundary, headers));
     }
 

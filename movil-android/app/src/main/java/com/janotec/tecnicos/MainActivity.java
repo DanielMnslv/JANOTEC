@@ -243,10 +243,14 @@ public final class MainActivity extends Activity {
     }
 
     private void visits() {
+        visits(false);
+    }
+
+    private void visits(boolean refresh) {
         page("Mis visitas", agenda.optString("nombre"));
         navigation();
         TextView status = label("", 15, false);
-        if (!viewingOffline) action("Actualizar", () -> {
+        Runnable reload = () -> {
             status.setText("Actualizando…");
             String account = agenda.optString("cuenta_local");
             network.execute(() -> {
@@ -263,7 +267,11 @@ public final class MainActivity extends Activity {
                     runOnUiThread(() -> status.setText(message(error)));
                 }
             });
-        });
+        };
+        if (!viewingOffline) {
+            action("Actualizar", reload);
+            if (refresh) reload.run();
+        }
         JSONArray items = agenda.optJSONArray("visitas");
         if (items == null || items.length() == 0) label("No tienes visitas abiertas.", 18, false);
         if (items != null && items.length() > 0) {
@@ -279,25 +287,31 @@ public final class MainActivity extends Activity {
                         item.optString("asunto"), item.optString("cliente"), item.optString("sede"))));
             }
             TextView empty = label("No hay coincidencias en las visitas disponibles.", 16, false);
-            empty.setVisibility(View.GONE);
-            search.addTextChangedListener(new android.text.TextWatcher() {
-                @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) { }
-                @Override public void onTextChanged(CharSequence text, int start, int before, int count) {
-                    String[] terms = normalizeTicketSearch(text.toString()).split("\\s+");
-                    boolean found = false;
-                    for (Map.Entry<Button, String> entry : searchable.entrySet()) {
-                        boolean visible = java.util.Arrays.stream(terms).allMatch(entry.getValue()::contains);
-                        int visibility = visible ? View.VISIBLE : View.GONE;
-                        entry.getKey().setVisibility(visibility);
-                        summaries.get(entry.getKey()).setVisibility(visibility);
-                        found |= visible;
-                    }
-                    empty.setVisibility(found ? View.GONE : View.VISIBLE);
-                }
-                @Override public void afterTextChanged(android.text.Editable text) { }
-            });
+            filterRows(search, empty, searchable, summaries);
         }
         if (!viewingOffline) action("Cerrar sesión", this::logout);
+    }
+
+    private void filterRows(EditText search, TextView empty, Map<Button, String> searchable,
+                            Map<Button, TextView> summaries) {
+        empty.setVisibility(View.GONE);
+        search.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence text, int start, int before, int count) {
+                String[] terms = normalizeTicketSearch(text.toString()).split("\\s+");
+                boolean found = false;
+                for (Map.Entry<Button, String> entry : searchable.entrySet()) {
+                    boolean visible = java.util.Arrays.stream(terms).allMatch(entry.getValue()::contains);
+                    int visibility = visible ? View.VISIBLE : View.GONE;
+                    entry.getKey().setVisibility(visibility);
+                    TextView summary = summaries.get(entry.getKey());
+                    if (summary != null) summary.setVisibility(visibility);
+                    found |= visible;
+                }
+                empty.setVisibility(found ? View.GONE : View.VISIBLE);
+            }
+            @Override public void afterTextChanged(android.text.Editable text) { }
+        });
     }
 
     private static String normalizeTicketSearch(String text) {
@@ -338,13 +352,22 @@ public final class MainActivity extends Activity {
 
     private void actHistory() {
         page("Historial de actas", "Hasta 25 actas recientes disponibles en esta agenda");
+        if (agenda.optBoolean("acta_sin_programar")) action("Acta sin visita programada", this::unplannedAct);
         JSONArray entries = agenda.optJSONArray("actas_recientes");
         if (entries == null || entries.length() == 0) label("No hay actas disponibles.", 16, false);
-        if (entries != null) for (int index = 0; index < entries.length(); index++) {
-            JSONObject act = entries.optJSONObject(index);
-            if (act == null) continue;
-            action("Acta " + act.optString("numero") + " · " + act.optString("cliente")
-                    + "\n" + act.optString("fecha"), () -> actHistoryDetail(act));
+        if (entries != null && entries.length() > 0) {
+            EditText search = input("Buscar por número, cliente o sede", InputType.TYPE_CLASS_TEXT);
+            Map<Button, String> searchable = new java.util.LinkedHashMap<>();
+            for (int index = 0; index < entries.length(); index++) {
+                JSONObject act = entries.optJSONObject(index);
+                if (act == null) continue;
+                Button row = action("Acta " + act.optString("numero") + " · " + act.optString("cliente")
+                        + "\n" + act.optString("fecha"), () -> actHistoryDetail(act));
+                searchable.put(row, normalizeTicketSearch(String.join(" ", act.optString("numero"),
+                        act.optString("cliente"), act.optString("sede"))));
+            }
+            TextView empty = label("No hay actas que coincidan con la búsqueda.", 16, false);
+            filterRows(search, empty, searchable, java.util.Collections.emptyMap());
         }
         action("Volver a Mi día", () -> schedule(true));
     }
@@ -510,7 +533,7 @@ public final class MainActivity extends Activity {
                         if (!status.isAttachedToWindow()) return;
                         page("Ticket devuelto", radicado);
                         detailLine(receipt.optString("destino"));
-                        action("Volver a mis visitas", this::visits);
+                        action("Volver a mis visitas", () -> visits(true));
                     });
                 } catch (Exception error) {
                     runOnUiThread(() -> {
@@ -1533,10 +1556,80 @@ public final class MainActivity extends Activity {
         } catch (org.json.JSONException ignored) { }
     }
 
+    private void unplannedAct() {
+        page("Acta sin visita programada", "Selecciona el cliente y la sede del trabajo");
+        TextView status = label("Consultando clientes…", 15, false);
+        action("Volver al historial", this::actHistory);
+        String owner = agenda.optString("usuario_id");
+        OfflineAgenda catalog = new OfflineAgenda(this, "catalogo-" +
+                PendingActas.filename(agenda.optString("cuenta_local"), owner));
+        boolean offlineOnly = viewingOffline;
+        network.execute(() -> {
+            try {
+                JSONObject data = null;
+                if (!offlineOnly) {
+                    try {
+                        data = api.actaCatalog();
+                        catalog.save(data);
+                    } catch (Exception error) {
+                        android.util.Log.w("JanotecActas", "No se pudo actualizar el catálogo", error);
+                    }
+                }
+                if (data == null) data = catalog.load();
+                JSONArray clients = data == null ? null : data.optJSONArray("clientes");
+                runOnUiThread(() -> {
+                    if (isDestroyed() || !status.isAttachedToWindow()) return;
+                    if (clients == null || clients.length() == 0) {
+                        status.setText("Conéctate para consultar y guardar el catálogo de clientes.");
+                        return;
+                    }
+                    status.setText("");
+                    selectUnplannedSite(clients);
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> status.setText("No se pudo abrir el catálogo guardado."));
+            }
+        });
+    }
+
+    private void selectUnplannedSite(JSONArray clients) {
+        String[] names = new String[clients.length()];
+        for (int index = 0; index < names.length; index++) names[index] = clients.optJSONObject(index).optString("nombre");
+        Spinner client = draftChoice("Cliente", names, names, "");
+        action("Elegir sede", () -> {
+            JSONObject company = clients.optJSONObject(client.getSelectedItemPosition());
+            JSONArray sites = company.optJSONArray("sedes");
+            String[] namesOfSites = new String[(sites == null ? 0 : sites.length()) + 1];
+            namesOfSites[0] = "Sin sede específica";
+            for (int index = 1; index < namesOfSites.length; index++) {
+                namesOfSites[index] = sites.optJSONObject(index - 1).optString("nombre");
+            }
+            new android.app.AlertDialog.Builder(this).setTitle(company.optString("nombre"))
+                    .setItems(namesOfSites, (dialog, selected) -> {
+                        JSONObject site = selected == 0 ? new JSONObject() : sites.optJSONObject(selected - 1);
+                        String companyId = company.optString("id");
+                        String siteId = site.optString("id", "0");
+                        try {
+                            actaDraft(new JSONObject().put("radicado", "SIN-PROGRAMAR-" + companyId + "-" + siteId)
+                                    .put("empresa", companyId).put("sede_id", siteId).put("version_acta", "sin-programar")
+                                    .put("cliente", company.optString("nombre"))
+                                    .put("ciudad", site.optString("ciudad", company.optString("ciudad"))));
+                        } catch (org.json.JSONException error) {
+                            Toast.makeText(this, "No se pudo abrir el acta.", Toast.LENGTH_SHORT).show();
+                        }
+                    }).setNegativeButton("Cancelar", null).show();
+        });
+    }
+
+    private void backFromAct(JSONObject item) {
+        if (item.has("empresa")) unplannedAct();
+        else detail(item);
+    }
+
     private void actaDraft(JSONObject item) {
         String radicado = item.optString("radicado");
         OfflineAgenda storage = new OfflineAgenda(this, PendingActas.filename(agenda.optString("cuenta_local"), radicado));
-        page("Borrador de acta", radicado + " · " + item.optString("cliente"));
+        page("Borrador de acta", item.has("empresa") ? item.optString("cliente") : radicado + " · " + item.optString("cliente"));
         label("Guarda el trabajo en este dispositivo.", 15, false);
         TextView status = label("Abriendo borrador…", 15, false);
         network.execute(() -> {
@@ -1551,7 +1644,7 @@ public final class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     if (isDestroyed() || !status.isAttachedToWindow()) return;
                     status.setText("No se pudo abrir el borrador guardado.");
-                    action("Volver al ticket", () -> detail(item));
+                    action("Volver", () -> backFromAct(item));
                 });
             }
         });
@@ -1560,7 +1653,11 @@ public final class MainActivity extends Activity {
     private void showDraft(JSONObject item, OfflineAgenda storage, JSONObject saved, TextView status) {
         if (saved.has("numero_acta")) {
             status.setText("Acta N.º " + saved.optString("numero_acta") + " registrada en JANOTEC.");
-            action("Volver al ticket", () -> detail(item));
+            if (item.has("empresa")) action("Crear otra acta para esta sede", () -> network.execute(() -> {
+                storage.clear();
+                runOnUiThread(() -> { if (status.isAttachedToWindow()) actaDraft(item); });
+            }));
+            action("Volver", () -> backFromAct(item));
             return;
         }
         String version = item.optString("version_acta");
@@ -1589,7 +1686,7 @@ public final class MainActivity extends Activity {
         CheckBox advance = new CheckBox(this);
         advance.setText("Marcar la visita como ejecutada según el resultado");
         advance.setChecked(saved.optBoolean("marcar_resuelto"));
-        content.addView(advance);
+        if (!item.has("empresa")) content.addView(advance);
         // Foto de versiones anteriores de la app (una sola, sin comprimir): se conserva hasta que la quiten.
         String[] photo = {saved.optString("foto"), saved.optString("foto_tipo")};
         boolean[] readingPhoto = {false};
@@ -1688,6 +1785,7 @@ public final class MainActivity extends Activity {
                         .put("consumo_inventario", inventory.snapshot(submit))
                         .put("firma_tecnico", technician.encode()).put("firma_cliente", client.encode())
                         .put("pendiente", submit);
+                if (item.has("empresa")) draft.put("empresa", item.optString("empresa")).put("sede", item.optString("sede_id"));
                 if (!submit && saved.has("error_envio")) draft.put("error_envio", saved.optString("error_envio"));
             } catch (IllegalArgumentException error) {
                 draftStatus(status, save, send, version, accountId, error.getMessage());
@@ -1741,14 +1839,15 @@ public final class MainActivity extends Activity {
         send.setOnClickListener(view -> persist.accept(true));
         if (saved.has("error_envio")) status.setText("Revisa el acta. " + saved.optString("error_envio"));
         else if (saved.optBoolean("pendiente")) status.setText("Acta pendiente de sincronizar.");
-        action("Volver al ticket", () -> detail(item));
+        action("Volver", () -> backFromAct(item));
     }
 
     private void showRegisteredActa(JSONObject item, TextView status, int number) {
         runOnUiThread(() -> {
             if (!status.isAttachedToWindow()) return;
-            page("Acta registrada", "Acta N.º " + number + " · " + item.optString("radicado"));
-            action("Volver al ticket", () -> detail(item));
+            page("Acta registrada", "Acta N.º " + number + " · " +
+                    item.optString(item.has("empresa") ? "cliente" : "radicado"));
+            action("Volver", () -> backFromAct(item));
         });
     }
 

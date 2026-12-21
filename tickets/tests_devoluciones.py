@@ -53,7 +53,13 @@ class DevolucionesTests(BaseComercial):
         data = {"tramo": D.A_COMERCIAL, "motivo": MOTIVO}
         self.client.logout()
         self.assertEqual(self.client.post(url, data).status_code, 401)
-        self.client.force_login(self.coord)
+        self.client.force_login(self.asesor)
+        self.assertIn(self.client.post(url, data).status_code, (403, 404))
+        self.assertFalse(ticket.devoluciones.exists())
+        self.client.force_login(self.tecnico)
+        visitas = self.client.get(reverse("movil_visitas")).json()["visitas"]
+        visita = next(visita for visita in visitas if visita["radicado"] == ticket.radicado)
+        self.assertIn(D.A_COMERCIAL, visita["devoluciones"])
         self.assertEqual(self.client.post(url, {**data, "motivo": "corto"}).status_code, 422)
         self.assertEqual(self.client.post(url, data).status_code, 200)
         self.assertIn(self.client.post(url, data).status_code, (404, 422))
