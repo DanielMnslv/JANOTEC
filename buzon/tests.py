@@ -260,3 +260,26 @@ class PantallasTests(Base):
         self.client.post(url, {"accion": "descartar", "nota": "Era un saludo"})
         self.c.refresh_from_db()
         self.assertEqual((self.c.estado, self.c.nota), ("descartado", "Era un saludo"))
+
+
+class ConexionTests(TestCase):
+    """21/12/2026: con el correo en el mismo servidor se puede leer por 127.0.0.1 sin depender del certificado."""
+    BASE = {"BUZON_IMAP_USUARIO": "buzon@ejemplo.test", "BUZON_IMAP_CLAVE": "x", "BUZON_IMAP_SSL": "0"}
+
+    def conectar(self, host):
+        from . import imap
+        falso = mock.MagicMock()
+        with mock.patch.dict(os.environ, dict(self.BASE, BUZON_IMAP_HOST=host)), \
+                mock.patch("buzon.imap.imaplib.IMAP4", return_value=falso) as imap4:
+            imap.conectar()
+        return imap4, falso
+
+    def test_local_sin_cifrado_ni_certificado(self):
+        imap4, falso = self.conectar("127.0.0.1")
+        imap4.assert_called_once_with("127.0.0.1", 143, timeout=30)
+        falso.starttls.assert_not_called()
+        falso.login.assert_called_once_with("buzon@ejemplo.test", "x")
+
+    def test_otro_host_sigue_exigiendo_starttls(self):
+        _imap4, falso = self.conectar("mail.ejemplo.test")
+        falso.starttls.assert_called_once()

@@ -427,7 +427,9 @@ opción «Correos de clientes» (con su contador) en el área técnica. Solo lo 
 
 Variables en el `.env` del servidor: `BUZON_IMAP_HOST`, `BUZON_IMAP_USUARIO` (el correo completo del buzón),
 `BUZON_IMAP_CLAVE` y, si hace falta, `BUZON_IMAP_PUERTO` (993), `BUZON_IMAP_SSL` (1), `BUZON_IMAP_CARPETA` (INBOX),
-`BUZON_IMAP_CERTIFICADO_NOMBRE` (si se conecta por 127.0.0.1) y `BUZON_DOMINIOS_PROPIOS`. Tras desplegar:
+`BUZON_IMAP_CERTIFICADO_NOMBRE` (si se conecta por 127.0.0.1) y `BUZON_DOMINIOS_PROPIOS`. Si el correo está en el
+mismo servidor, `BUZON_IMAP_HOST=127.0.0.1` con `BUZON_IMAP_SSL=0` lee por dentro del servidor sin depender del
+certificado del correo. Tras desplegar:
 `python manage.py migrate` y en el cron, cada 10 minutos: `*/10 * * * *  python manage.py revisar_buzon`
 (`--simular` muestra qué avisaría sin guardar nada; la primera vez revisa los últimos 3 días, `--dias N` para más).
 

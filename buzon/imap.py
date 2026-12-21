@@ -6,6 +6,9 @@ mueven y no se borran. El buzón sigue igual para quien lo abra en el webmail.
 Variables del .env del servidor (la clave nunca va en el código):
     BUZON_IMAP_HOST        servidor IMAP (p. ej. el del webmail; en el mismo Plesk puede ser 127.0.0.1)
     BUZON_IMAP_PUERTO      993 por defecto (SSL); 143 con BUZON_IMAP_SSL=0 usa STARTTLS
+    BUZON_IMAP_SSL         1 por defecto. Con 0 y el host 127.0.0.1 (el correo en el mismo servidor que la
+                           plataforma), la conexión va por dentro del servidor, sin salir a la red: no usa
+                           certificado, así que un certificado vencido o con otro nombre no la detiene.
     BUZON_IMAP_USUARIO     el correo completo del buzón del Coordinador TIC
     BUZON_IMAP_CLAVE       su contraseña
     BUZON_IMAP_CARPETA     INBOX por defecto
@@ -68,6 +71,14 @@ class _IMAPConNombre(imaplib.IMAP4_SSL):
         return self.ssl_context.wrap_socket(sock, server_hostname=self._nombre)
 
 
+LOCALES = {"127.0.0.1", "::1", "localhost"}
+
+
+def es_local(host):
+    """El correo está en el mismo servidor: la conexión no sale de la máquina."""
+    return host.strip().lower() in LOCALES
+
+
 def conectar():
     c = configuracion()
     contexto = ssl.create_default_context()  # siempre valida el certificado
@@ -76,6 +87,10 @@ def conectar():
             conexion = _IMAPConNombre(c["host"], c["puerto"], c["certificado"], contexto, 30)
         else:
             conexion = imaplib.IMAP4_SSL(c["host"], c["puerto"], ssl_context=contexto, timeout=30)
+    elif es_local(c["host"]):
+        # 21/12/2026: dentro del mismo servidor no hace falta cifrar (nada sale a la red), así que no depende
+        # del certificado del correo. Solo para 127.0.0.1: a cualquier otro host se exige STARTTLS.
+        conexion = imaplib.IMAP4(c["host"], c["puerto"], timeout=30)
     else:
         conexion = imaplib.IMAP4(c["host"], c["puerto"], timeout=30)
         conexion.starttls(ssl_context=contexto)
