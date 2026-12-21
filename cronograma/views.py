@@ -90,6 +90,10 @@ def semana(request):
             if t.clase_visita == "instalacion":
                 from inventario.solicitudes import material_para_instalacion
                 t.material = material_para_instalacion(t)
+        # 18/12/2026: lo que reportó la central de monitoreo y aún no tiene ticket (y, en cada ticket, si su sede
+        # también tiene novedades: así se resuelven en la misma visita)
+        from buzon.monitoreo import para_cronograma
+        contexto["monitoreo"] = [g for g in para_cronograma(programables) if g.sin_ticket] if request.user.es_coordinador else []
         # Lo que se llena solo al soltar el ticket en un día (cliente, sede, actividad, tipo, notificar a…)
         valores = {t.pk: dict(Actividad.valores_desde_ticket(t), radicado=t.radicado,
                               jornada=t.get_jornada_display(),

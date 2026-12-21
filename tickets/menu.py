@@ -282,8 +282,19 @@ def _grupos(request, datos):
                 Enlace("Todos los pendientes", panel + "?estado=abiertos", "bi-kanban", en_panel("abiertos")),
                 Enlace("Cerrados", panel + "?estado=cerrado", "bi-archive", en_panel("cerrado")),
                 Enlace("Todos", panel + "?estado=", "bi-list-ul", en_panel(""))]
+            # 17/12/2026: correos de clientes por revisar (buzón del Coordinador TIC)
+            correos = monitoreo = None
+            if usuario.es_coordinador:
+                from buzon.monitoreo import por_programar
+                from buzon.permisos import por_revisar
+                en_monitoreo = ns == "buzon" and u in ("monitoreo", "monitoreo_subir", "reporte", "novedad_gestionar")
+                correos = Enlace("Correos de clientes", reverse("buzon:bandeja"), "bi-envelope-paper",
+                                 ns == "buzon" and not en_monitoreo, por_revisar(), "danger", "Correos de clientes por revisar")
+                # 18/12/2026: sedes con fallas que reportó la central de monitoreo y aún no tienen ticket
+                monitoreo = Enlace("Novedades de monitoreo", reverse("buzon:monitoreo"), "bi-camera-video", en_monitoreo,
+                                   por_programar(), "warning", "Sedes con novedades de la central sin ticket")
             tecnica = [con_pestanas("Bandeja de tickets", panel, "bi-inboxes", u == "panel" and not ns, etapas),
-                       cronograma, actas, material]
+                       cronograma, actas, material, correos, monitoreo]
         else:
             # El técnico: sus visitas → cronograma → acta → informe; luego sus horas y su material
             c = _conteo_tecnica(usuario)
@@ -408,6 +419,8 @@ DESCRIPCIONES = {
     "Informes pendientes": "Visitas que hizo y les falta el informe.",
     "Pendientes": "Todo lo que tiene abierto.",
     "Todos mis tickets": "La lista completa de sus tickets.",
+    "Correos de clientes": "Lo que los clientes piden por correo al Coordinador TIC: créelo como ticket.",
+    "Novedades de monitoreo": "Fallas que reporta cada día la central de monitoreo, cruzadas con correos y tickets.",
     "Cronograma": "La semana técnica: programar visitas, autorizaciones y correos.",
     "Actas": "Actas de soporte y mantenimiento de las visitas.",
     "Mi material": "Material que bodega le entregó y lo que debe devolver.",

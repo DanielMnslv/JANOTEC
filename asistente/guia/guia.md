@@ -104,9 +104,21 @@ Modos de envío (CORREO_MODO): real, cada correo va a su destinatario (producci�
 
 Qué vigilar: que en producción CORREO_MODO sea real, que ningún correo nuevo salga sin la plantilla y que los encargados de cada cliente tengan el correo correcto.
 
+## Correos de clientes, central de monitoreo y qué programar
+
+Mientras los clientes se acostumbran a radicar en la plataforma, siguen pidiendo servicios por correo. La plataforma lee en modo solo lectura el buzón del Coordinador TIC (comando revisar_buzon, cada 10 minutos; variables BUZON_IMAP_HOST, BUZON_IMAP_USUARIO y BUZON_IMAP_CLAVE en el .env del servidor). Cada conversación de un cliente queda en Área técnica, «Correos de clientes», como solicitud de servicio, cotización o mensaje sobre un ticket. Desde ahí se crea el ticket con los datos del correo, o se marca como ya gestionado o descartado. Los correos internos, automáticos y de remitentes que no son clientes no se avisan.
+
+La central de monitoreo de Seguridad Jano manda cada día una tabla de Excel con las alarmas y cámaras que tienen falla (abonado, app, cámaras, cuenta y observación). Entra sola si llega por correo al buzón desde la central (BUZON_CENTRAL_REMITENTES), o el coordinador la sube en «Novedades de monitoreo». Cada fila se ubica en su sede por el abonado de alarma, por una cuenta ya asignada o por el nombre. Si la misma falla sigue al día siguiente, se suma a la misma novedad (no se duplica); si un reporte ya no la trae, queda marcada «no aparece». Desde las novedades se crea el ticket de la sede.
+
+Lista de lo que hay que programar: el asistente junta en una sola lista los correos de clientes que piden un servicio o una cotización, las fallas de la central sin ticket y los tickets recepcionados o pendientes de nueva visita que aún no están en el cronograma. Lo de la misma sede sale en un solo renglón: si el cliente escribió y la central reporta la misma sede, el renglón dice que lo reportan los dos y no se avisa dos veces. Un correo se junta con una sede cuando nombra la sede o su abonado, cuando el cliente tiene una sola sede activa o cuando habla del ticket de esa sede. La lista sale en Alertas del asistente (la primera), en Mi día y, cada mañana, por correo con el comando resumen_diario.
+
+Correo diario: resumen_diario corre todos los días antes de las 8 a. m. (por ejemplo a las 7:30), revisa el buzón y envía solo la lista. Va a los correos de ASISTENTE_RESUMEN_PARA (por ejemplo un correo personal, para verla sin entrar a la plataforma) o, si no existe, a los coordinadores. Si no hay nada por programar no envía nada. Para probarlo sin enviar: python manage.py resumen_diario --simular.
+
+Qué vigilar: que el cron de revisar_buzon y el de resumen_diario estén programados, que las sedes tengan su abonado de alarma (así la central se ubica sola) y que las cuentas que quedan «sin sede» se asignen una vez, porque la plataforma las recuerda.
+
 ## Indicadores, reportes y Mi día
 
-Mi día: cada persona ve lo que tiene pendiente según su área. Para el coordinador incluye tickets por recepcionar, por programar, mantenimientos por programar, visitas pasadas sin acta, informes pendientes y autorizaciones sin respuesta. Dirección ve además lo que espera su aprobación.
+Mi día: cada persona ve lo que tiene pendiente según su área. Para el coordinador incluye correos de clientes, fallas de la central de monitoreo sin ticket, tickets por recepcionar, por programar, mantenimientos por programar, visitas pasadas sin acta, informes pendientes y autorizaciones sin respuesta. Dirección ve además lo que espera su aprobación.
 
 Centro de indicadores: tiempos de respuesta, cumplimiento, calificaciones y volumen por cliente, técnico y tipo, con metas para comparar. Reportes en Excel: exportación de tickets, actividades y otros datos.
 
@@ -114,7 +126,7 @@ Qué vigilar: revisar Mi día al empezar la jornada y los indicadores una vez po
 
 ## Tareas automáticas y despliegue
 
-Algunas tareas corren solas porque el servidor las programa (cron). Si una no está programada, esa parte deja de funcionar sin avisar: cerrar_resueltos (cada hora), enviar_cronograma (jueves en la tarde), generar_mantenimientos (diario, avisa los mantenimientos que llegan), alerta_stock (semanal), avisar_propuestas_sin_respuesta (diario), secop_automatico (diario a las 6 a. m.: trae procesos del SECOP II y los revisa con IA dentro de un tope) e informe_mejora (lunes, informe del asistente).
+Algunas tareas corren solas porque el servidor las programa (cron). Si una no está programada, esa parte deja de funcionar sin avisar: cerrar_resueltos (cada hora), enviar_cronograma (jueves en la tarde), generar_mantenimientos (diario, avisa los mantenimientos que llegan), alerta_stock (semanal), avisar_propuestas_sin_respuesta (diario), secop_automatico (diario a las 6 a. m.: trae procesos del SECOP II y los revisa con IA dentro de un tope), informe_mejora (lunes, informe del asistente), revisar_buzon (cada 10 minutos: correos de clientes y reporte de la central) y resumen_diario (diario antes de las 8 a. m.: lista de lo que hay que programar, por correo).
 
 Despliegue: el README describe que cada cambio en main de GitHub llega al servidor por Plesk Git, que migra, recoge estáticos y reinicia, con actualizar.sh como respaldo. En diciembre de 2026 el código también se ha copiado y migrado a mano con /opt/plesk/python/3/bin/python3.10 como usuario y.prada. Conviene dejar un solo método claro.
 
@@ -128,6 +140,6 @@ La plataforma no aprende sola de todo lo que pasa en ella. Guarda todo (historia
 
 Mejorar redacción: antes de reescribir un texto busca los documentos aprobados más parecidos, les quita los datos del cliente y los usa como ejemplo de estilo; también aprende de ejemplos enseñados y de las correcciones de los usuarios. No se reentrena ningún modelo. Usa REDACCION_API_KEY, con tope de 100 mejoras por persona al día.
 
-Asistente del coordinador: Preguntar (responde con esta guía y con lo aprendido), Alertas (revisión sin IA de lo que se está quedando atrás), Informes de mejora (cada lunes, por correo) y Lo aprendido (reglas que guarda el coordinador). Usa ASISTENTE_API_KEY. Sin clave funciona igual, pero sin redacción con IA: muestra las secciones de la guía que coinciden y un informe armado con reglas.
+Asistente del coordinador: Preguntar (responde con esta guía y con lo aprendido), Alertas (revisión sin IA de lo que hay por programar y de lo que se está quedando atrás), Informes de mejora (cada lunes, por correo) y Lo aprendido (reglas que guarda el coordinador). Usa ASISTENTE_API_KEY. Sin clave funciona igual, pero sin redacción con IA: muestra las secciones de la guía que coinciden y un informe armado con reglas.
 
 Cada módulo con IA tiene su propia clave en el .env del servidor (REDACCION_API_KEY, SECOP_API_KEY, ASISTENTE_API_KEY) para llevar el gasto por separado. La clave nunca va en el repositorio ni en un chat.

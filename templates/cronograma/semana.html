@@ -58,6 +58,7 @@
               {% if t.clase_visita == 'levantamiento' %}<span class="badge text-bg-info" title="Primera visita: el técnico levanta lo que necesita el cliente para la propuesta"><i class="bi bi-rulers"></i> 1.ª visita · levantamiento</span>
               {% elif t.clase_visita == 'instalacion' %}{% if not t.material.hay %}<span class="badge text-bg-success"><i class="bi bi-tools"></i> Instalación · solo servicios</span>{% elif t.material.pendiente %}<span class="badge text-bg-warning" title="Bodega aún no entrega todo o el técnico no ha confirmado el acta de entrega"><i class="bi bi-box-seam"></i> Instalación · material pendiente</span>{% else %}<span class="badge text-bg-success"><i class="bi bi-box-seam"></i> Instalación · material entregado</span>{% endif %}{% endif %}
               {% if t.trabajo_alturas %}<span class="badge text-bg-danger">Alturas</span>{% endif %}
+              {% if t.novedades_monitoreo_sede %}<a class="badge text-bg-warning text-decoration-none" href="{% url 'buzon:monitoreo' %}" target="_blank" title="{% for n in t.novedades_monitoreo_sede %}{{ n.observacion }}{% if not forloop.last %} · {% endif %}{% endfor %}"><i class="bi bi-camera-video"></i> Central: {{ t.novedades_monitoreo_sede|length }} novedad{{ t.novedades_monitoreo_sede|length|pluralize:"es" }} en esta sede</a>{% endif %}
               {% if t.acompanamiento_sst %}<span class="badge text-bg-warning">SST</span>{% endif %}
               {% if t.jornada %}<span class="badge text-bg-light border"><i class="bi {% if t.jornada == 'manana' %}bi-sunrise{% else %}bi-sunset{% endif %}"></i> {{ t.get_jornada_display }}</span>{% endif %}
               {% if t.tiene_restricciones %}<span class="badge text-bg-light border text-danger" title="{{ t.resumen_no_disponible }} {{ t.restricciones }}"><i class="bi bi-calendar-x"></i> No puede: {{ t.resumen_no_disponible|truncatechars:40 }}</span>{% endif %}
@@ -70,6 +71,24 @@
         {% endfor %}
       </div>
     </div>
+    {% if monitoreo %}
+    <div class="card mt-3 border-warning-subtle">
+      <div class="card-header d-flex justify-content-between"><span><i class="bi bi-camera-video"></i> Central de monitoreo sin ticket</span><span class="badge text-bg-warning">{{ monitoreo|length }}</span></div>
+      <div class="card-body p-2 small">
+        <p class="text-muted-jn mb-2">Sedes con fallas reportadas por la central que aún no tienen ticket. Créelo para programar la visita.</p>
+        {% for g in monitoreo %}
+          <div class="border-bottom pb-2 mb-2">
+            <div class="fw-semibold">{{ g.lugar }}</div>
+            {% for n in g.sin_ticket %}<div class="text-danger-emphasis">{{ n.observacion }}{% if n.veces > 1 %} <span class="badge text-bg-warning">{{ n.veces }} días</span>{% endif %}</div>{% endfor %}
+            {% if g.tickets %}<div class="text-muted-jn">Ya tiene abierto{{ g.tickets|length|pluralize }}: {% for t in g.tickets %}<a href="{{ t.get_absolute_url }}" target="_blank">{{ t.radicado }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}</div>{% endif %}
+            {% if g.actividades %}<div class="text-success">Visita el {{ g.actividades.0.fecha|date:"D d/m" }}</div>{% endif %}
+            {% if g.sede %}<a class="btn btn-sm btn-link p-0" href="{% url 'buzon:monitoreo_radicar' %}?novedades={{ g.ids_sin_ticket }}">Crear ticket…</a>{% else %}<a class="btn btn-sm btn-link p-0" href="{% url 'buzon:monitoreo' %}">Elegir la sede…</a>{% endif %}
+          </div>
+        {% endfor %}
+        <a href="{% url 'buzon:monitoreo' %}" class="small">Ver todas las novedades y subir el reporte</a>
+      </div>
+    </div>
+    {% endif %}
   </div>
   {% endif %}
 

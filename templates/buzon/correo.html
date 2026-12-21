@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block titulo %}{{ c.asunto|default:"Correo de cliente" }}{% endblock %}
+{% block contenido %}
+<p class="small mb-2"><a href="{% url 'buzon:bandeja' %}" class="text-decoration-none"><i class="bi bi-arrow-left"></i> Correos de clientes</a></p>
+<h1 class="h4 page-title mb-1">{{ c.asunto|default:"(sin asunto)" }}</h1>
+<p class="text-muted-jn small mb-3">
+  {{ c.remitente_nombre|default:c.remitente }} &lt;{{ c.remitente }}&gt; · {{ c.cliente }}{% if c.telefono %} · {{ c.telefono }}{% endif %}<br>
+  {% if c.mensajes > 1 %}{{ c.mensajes }} mensajes en esta conversación, el primero el {{ c.primer_recibido|date:"d/m/Y H:i" }} y el último {% else %}Recibido {% endif %}el {{ c.recibido|date:"d/m/Y H:i" }}
+  · <span class="badge {% if c.estado == 'nuevo' %}text-bg-danger{% else %}text-bg-secondary{% endif %}">{{ c.get_estado_display }}</span>
+  {% if c.gestionado_por %}· {{ c.gestionado_por.get_full_name|default:c.gestionado_por.username }} el {{ c.gestionado|date:"d/m H:i" }}{% endif %}
+  {% if c.nota %}· {{ c.nota }}{% endif %}
+</p>
+
+<div class="row g-3">
+  <div class="col-lg-8">
+    <div class="card"><div class="card-body">
+      <div class="small text-muted-jn mb-2">{% if c.mensajes > 1 %}Último mensaje{% else %}Mensaje{% endif %} (sin lo citado de correos anteriores)</div>
+      <div style="white-space: pre-line">{{ c.cuerpo|default:"(el correo no trae texto)" }}</div>
+      {% if c.adjuntos %}<div class="small mt-3"><i class="bi bi-paperclip"></i> Adjuntos (ábralos en el webmail): {{ c.adjuntos|join:", " }}</div>{% endif %}
+    </div></div>
+  </div>
+  <div class="col-lg-4">
+    {% if c.ticket %}
+    <div class="card mb-3 border-primary"><div class="card-body small">
+      Esta conversación es del ticket <a href="{{ c.ticket.get_absolute_url }}" class="fw-medium">{{ c.ticket.radicado }}</a> ({{ c.ticket.get_estado_display }}).
+    </div></div>
+    {% endif %}
+
+    <div class="card mb-3"><div class="card-body">
+      <h2 class="h6">Crear el ticket</h2>
+      <p class="small text-muted-jn">Abre el formulario de radicación con el cliente, el contacto, el asunto y el mensaje ya escritos. Revíselo y complete sede y sistema.</p>
+      {% if empresas|length > 1 %}
+      <form method="get" action="{% url 'buzon:crear_ticket' c.pk %}" class="d-flex gap-2">
+        <select name="empresa" class="form-select form-select-sm">
+          {% for e in empresas %}<option value="{{ e.pk }}" {% if e.pk == c.empresa_id %}selected{% endif %}>{{ e.razon_social }}</option>{% endfor %}
+        </select>
+        <button class="btn btn-sm btn-primary text-nowrap"><i class="bi bi-plus-circle"></i> Crear ticket</button>
+      </form>
+      <p class="small text-muted-jn mt-1 mb-0">Este remitente corresponde a varias empresas: elija la del servicio.</p>
+      {% else %}
+      <a class="btn btn-sm btn-primary" href="{% url 'buzon:crear_ticket' c.pk %}"><i class="bi bi-plus-circle"></i> Crear ticket</a>
+      {% endif %}
+    </div></div>
+
+    <div class="card mb-3"><div class="card-body">
+      <h2 class="h6">¿Ya está en un ticket?</h2>
+      <form method="post" action="{% url 'buzon:gestionar' c.pk %}" class="d-flex gap-2">{% csrf_token %}
+        <input type="hidden" name="accion" value="vincular">
+        <input type="text" name="radicado" class="form-control form-control-sm" placeholder="JNT-2026-000000" list="abiertos-{{ c.pk }}" required>
+        <datalist id="abiertos-{{ c.pk }}">{% for t in abiertos %}<option value="{{ t.radicado }}">{{ t.empresa }}{% if t.sede %} · {{ t.sede.nombre }}{% endif %} · {{ t.asunto|truncatechars:60 }}</option>{% endfor %}</datalist>
+        <button class="btn btn-sm btn-outline-primary">Unir</button>
+      </form>
+    </div></div>
+
+    <div class="card"><div class="card-body">
+      <form method="post" action="{% url 'buzon:gestionar' c.pk %}">{% csrf_token %}
+        <input type="text" name="nota" maxlength="300" class="form-control form-control-sm mb-2" placeholder="Nota (opcional): p. ej. «se respondió por teléfono»">
+        <div class="d-flex flex-wrap gap-2">
+          {% if c.estado == 'nuevo' %}
+          <button name="accion" value="atendido" class="btn btn-sm btn-outline-success"><i class="bi bi-check2"></i> Ya lo gestioné</button>
+          <button name="accion" value="descartar" class="btn btn-sm btn-outline-secondary"><i class="bi bi-x"></i> Descartar</button>
+          {% else %}
+          <button name="accion" value="reabrir" class="btn btn-sm btn-outline-secondary"><i class="bi bi-arrow-counterclockwise"></i> Volver a «Por revisar»</button>
+          {% endif %}
+        </div>
+      </form>
+    </div></div>
+  </div>
+</div>
+{% endblock %}

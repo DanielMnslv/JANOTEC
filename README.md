@@ -393,6 +393,7 @@ propone: no cambia tickets, no escribe a clientes y no toca la configuración.
 2. **Alertas** (sin IA, gratis): tickets quietos o sin recepcionar, visitas de los próximos 7 días sin autorización,
    técnico, vehículo o viáticos, documentos del personal por vencer, aplazamientos repetidos, calificaciones bajas,
    sedes que reinciden y datos incompletos.
+   La primera es la lista de actividades por programar la semana que viene (ver «Qué programar» abajo).
 3. **Informes de mejora**: compara la semana con la anterior, propone mejoras y las envía por correo con la plantilla
    con diseño. Las sugerencias hechas, en curso o descartadas no se repiten. Para el envío de los lunes:
    `0 7 * * 1  python manage.py informe_mejora` en el cron (`--simular` lo muestra sin guardar ni gastar IA).
@@ -402,8 +403,68 @@ Así aprende: no se reentrena ningún modelo; cada respuesta e informe usa la gu
 estado de las sugerencias anteriores. Si cambia la forma de trabajar, actualice la guía.
 
 Variables en el `.env` del servidor (ver `.env.example`): `ASISTENTE_API_KEY` (clave propia, solo para el asistente),
-`ASISTENTE_MODELO`, `ASISTENTE_TOPE_DIARIO` y `ASISTENTE_INFORME_PARA`. Sin clave funciona igual, pero sin IA.
+`ASISTENTE_MODELO`, `ASISTENTE_TOPE_DIARIO`, `ASISTENTE_INFORME_PARA` y `ASISTENTE_RESUMEN_PARA`. Sin clave funciona igual, pero sin IA.
 Usa la conexión compartida `config/ia.py`. Tras desplegar: `python manage.py migrate`.
+
+## Correos de clientes (buzón del Coordinador TIC)
+
+Mientras los clientes se acostumbran a radicar en la plataforma, siguen pidiendo servicios por correo. El módulo
+`buzon` lee el buzón del Coordinador TIC y avisa dentro de la plataforma: grupo «Correos de clientes» en «Mi día» y
+opción «Correos de clientes» (con su contador) en el área técnica. Solo lo ve el Coordinador TIC (y el superusuario).
+
+- **Solo lectura:** abre la carpeta en modo lectura y pide los mensajes con `BODY.PEEK`; no marca nada como leído,
+  no mueve ni borra. El buzón sigue igual en el webmail.
+- **Qué avisa:** solo correos de clientes conocidos, por el correo exacto (usuarios cliente, encargados, contacto de
+  la empresa, quien aprueba el ingreso, contactos de sedes y de tickets) o por el dominio de la empresa (no gmail,
+  hotmail…). Se saltan los de JANOTEC (personal, dominios propios y los avisos de la misma plataforma), los
+  boletines y las respuestas automáticas. Si el remitente es de varias empresas (p. ej. quien aprueba el ingreso de
+  varias empresas de un mismo grupo), al crear el ticket se elige la empresa.
+- **Por conversación:** las respuestas al mismo asunto se juntan en un aviso; si el cliente vuelve a escribir, el aviso
+  regresa a «Por revisar». Si el correo menciona un radicado `JNT-…`, queda unido a ese ticket.
+- **En cada aviso:** «Crear ticket» abre el formulario de radicación con cliente, contacto, teléfono de la firma,
+  asunto y mensaje ya escritos (y deja una nota interna con el correo de origen); también «Unir» a un ticket que ya
+  existe, «Ya lo gestioné» o «Descartar». Los adjuntos se nombran; se abren en el webmail.
+
+Variables en el `.env` del servidor: `BUZON_IMAP_HOST`, `BUZON_IMAP_USUARIO` (el correo completo del buzón),
+`BUZON_IMAP_CLAVE` y, si hace falta, `BUZON_IMAP_PUERTO` (993), `BUZON_IMAP_SSL` (1), `BUZON_IMAP_CARPETA` (INBOX),
+`BUZON_IMAP_CERTIFICADO_NOMBRE` (si se conecta por 127.0.0.1) y `BUZON_DOMINIOS_PROPIOS`. Tras desplegar:
+`python manage.py migrate` y en el cron, cada 10 minutos: `*/10 * * * *  python manage.py revisar_buzon`
+(`--simular` muestra qué avisaría sin guardar nada; la primera vez revisa los últimos 3 días, `--dias N` para más).
+
+### Reporte diario de la central de monitoreo
+
+La central de Seguridad Jano manda cada día una tabla de Excel con las alarmas y cámaras que tienen fallas
+(abonado, app, número de cámaras, cuenta y observación). La opción «Novedades de monitoreo» del área técnica la
+convierte en pendientes por sede, para que entren al cronograma y ningún cliente quede con novedades sin atender.
+
+- **Cómo llega:** como Excel adjunto al buzón del Coordinador TIC (desde un correo de JANOTEC o de los que estén en
+  `BUZON_CENTRAL_REMITENTES`), o subido a mano en «Novedades de monitoreo» → «Subir y cruzar». Debe ser `.xlsx`.
+- **Sede de cada fila:** por el abonado de alarma de la sede; si no, por una cuenta ya asignada; si no, por el nombre
+  (queda marcada para revisar). Al elegir la sede de una cuenta, queda guardada para los reportes siguientes.
+- **Día a día:** si la misma falla sigue en el reporte siguiente, suma días a la misma novedad; si ya no aparece, queda
+  marcada «no aparece desde…» para confirmarla como resuelta. Si ese día llegaron dos reportes (correo y subido),
+  la página del reporte muestra qué coincide y qué trae solo cada uno.
+- **El cruce:** cada sede muestra los correos del cliente por revisar, sus tickets abiertos y las visitas ya
+  programadas. «Crear ticket» radica con sede, contacto y la lista de fallas; al cerrarse el ticket, la novedad sale.
+- **En el cronograma:** al armar la semana aparece «Central de monitoreo sin ticket» y, en cada ticket por programar,
+  cuántas novedades tiene su sede, para resolverlas en la misma visita. También en «Mi día».
+
+### Qué programar: una sola lista y un correo cada mañana
+
+El módulo `buzon/programar.py` junta en una lista lo que conviene poner en el cronograma de la semana que viene: los
+correos de clientes por revisar que piden un servicio o una cotización, las fallas de la central sin ticket y los
+tickets técnicos recepcionados o pendientes de nueva visita que aún no tienen visita. Lo de la misma sede sale en un
+solo renglón (por ejemplo «lo reportan el cliente por correo y la central de monitoreo»), así nada se avisa dos
+veces: «Mi día» y el contador del menú no repiten las fallas de la central que ya salen con un correo o un ticket.
+Un correo se junta con una sede si nombra la sede o su abonado, si el cliente tiene una sola sede activa o si habla
+del ticket de esa sede.
+
+- **En la plataforma:** primera alerta del asistente del coordinador, «Actividades por programar la próxima semana».
+- **Por correo, cada mañana:** `python manage.py resumen_diario` revisa el buzón y envía solo la lista, con la
+  plantilla con diseño, a `ASISTENTE_RESUMEN_PARA` (por ejemplo un correo personal) o, si está vacía, a los
+  coordinadores. Si no hay nada por programar no envía nada (`--siempre` para enviarlo igual; `--simular` para
+  verlo en pantalla). En el cron, todos los días a las 7:30 a. m. hora de Colombia:
+  `30 7 * * *  python manage.py resumen_diario` (si el servidor está en UTC, `30 12 * * *`).
 
 ## Ideas para siguientes versiones
 - Tiempos de respuesta (SLA) por prioridad con alertas de vencimiento.

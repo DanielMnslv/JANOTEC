@@ -115,14 +115,23 @@ def coordinacion(usuario):
     tecnicos = f.tickets(Ticket.objects.filter(area=Ticket.Area.TECNICA)).select_related("empresa")
     grupos = []
     solo_cronograma = usuario.lleva_cronograma and not usuario.es_coordinador  # cronograma e informes, sin recepcionar
+    if usuario.es_coordinador:  # 17/12/2026: lo que los clientes siguen pidiendo por correo (app buzon)
+        grupos.append(_grupo("correos", "Correos de clientes", "bi-envelope-paper", _correos_clientes(),
+                             "Pedidos que llegaron por correo al buzón del Coordinador TIC: cree el ticket o márquelos.",
+                             reverse("buzon:bandeja")))
+        grupos.append(_grupo("monitoreo", "Central de monitoreo", "bi-camera-video", _novedades_monitoreo(),
+                             "Fallas que reporta la central de monitoreo y aún no tienen ticket: créelo para programarlas.",
+                             reverse("buzon:monitoreo")))
     items = [] if solo_cronograma else [_item(f"{t.radicado} · {_cliente(t)}", f"Radicado {_hace(t.creado)}.",
                    reverse("recepcionar", args=[t.radicado]), "Recepcionar", t.prioridad in ("alta", "critica") or _dias(t.creado) >= 1, ticket=t)
              for t in tecnicos.filter(estado=E.GENERADO).order_by("creado")]
     if not solo_cronograma:
         grupos.append(_grupo("recepcionar", "Por recepcionar", "bi-inbox", items,
                              "Tickets nuevos: asigne técnico, prioridad e impacto.", reverse("panel") + "?estado=generado"))
+    con_central = _tickets_con_central() if usuario.es_coordinador else set()
     items = [_item(f"{t.radicado} · {_cliente(t)}", f"{t.get_estado_display()} {_hace(t.actualizado)}"
-                   f"{' · ' + str(t.asignado_a) if t.asignado_a_id else ' · sin técnico'}.",
+                   f"{' · ' + str(t.asignado_a) if t.asignado_a_id else ' · sin técnico'}"
+                   f"{' · la central de monitoreo también reporta fallas en la sede' if t.pk in con_central else ''}.",
                    reverse("cronograma:semana"), "Programar visita", _dias(t.actualizado) >= 3, ticket=t)
              for t in tecnicos.filter(estado__in=Ticket.ESTADOS_PROGRAMABLES).select_related("asignado_a").order_by("actualizado")]
     grupos.append(_grupo("programar", "Por programar", "bi-calendar-plus", items,
@@ -166,6 +175,73 @@ def coordinacion(usuario):
                          "Registradas tarde, sin ubicación, lejos del sitio o por otra persona: apruébelas o recházelas.",
                          ver_todo=reverse("cronograma:horas_extras")))
     return grupos
+
+
+def _correos_clientes():
+    """Conversaciones de correo de clientes por revisar (buzon/), la más reciente primero."""
+    from django.db import DatabaseError
+
+    from buzon.models import CorreoCliente
+    try:
+        pendientes = list(CorreoCliente.objects.filter(estado=CorreoCliente.Estado.NUEVO)
+                          .select_related("empresa", "ticket").prefetch_related("empresas")[:30])
+    except DatabaseError:  # sin la migración del buzón todavía
+        return []
+    # 18/12/2026: si la central reporta la misma sede, se dice aquí y la novedad no se avisa otra vez aparte
+    from buzon.programar import por_programar
+    try:
+        con_central = {c.pk: r.sede for r in por_programar() if r.novedades for c in r.correos}
+    except DatabaseError:
+        con_central = {}
+    items = []
+    for c in pendientes:
+        detalle = f"«{c.asunto[:90]}» · {c.remitente_nombre or c.remitente} · {_hace(c.recibido)}"
+        if c.ticket_id:
+            detalle += f" · sobre {c.ticket.radicado}"
+        elif c.mensajes > 1:
+            detalle += f" · {c.mensajes} mensajes"
+        if c.pk in con_central:
+            sede = con_central[c.pk]
+            detalle += " · la central de monitoreo también reporta " + (sede.nombre if sede else "este cliente")
+        items.append(_item(f"{c.get_clase_display()} · {c.cliente}", detalle + ".", c.get_absolute_url(), "Revisar",
+                           urgente=not c.ticket_id and c.clase == CorreoCliente.Clase.SERVICIO))
+    return items
+
+
+def _tickets_con_central():
+    """Tickets por programar cuya sede también tiene fallas de la central sin ticket (se atienden en la misma visita)."""
+    from django.db import DatabaseError
+
+    from buzon.programar import por_programar
+    try:
+        return {r.ticket.pk for r in por_programar() if r.ticket and r.novedades}
+    except DatabaseError:
+        return set()
+
+
+def _novedades_monitoreo():
+    """Sedes con novedades de la central de monitoreo sin ticket (buzon/monitoreo.py), la más antigua primero."""
+    from django.db import DatabaseError
+
+    from buzon import monitoreo
+    from buzon.programar import novedades_ya_avisadas
+    try:
+        # Las que ya salen con un correo del cliente o un ticket por programar no se repiten aquí
+        avisadas = novedades_ya_avisadas()
+        abiertas = monitoreo.pendientes().filter(estado="abierta").exclude(pk__in=avisadas)
+        grupos = [g for g in monitoreo.cruce(abiertas) if g.sin_ticket]
+    except DatabaseError:  # sin la migración todavía
+        return []
+    items = []
+    for g in sorted(grupos, key=lambda g: g.desde)[:30]:
+        fallas = "; ".join(n.observacion for n in g.sin_ticket)
+        dias = max(n.veces for n in g.sin_ticket)
+        detalle = f"{fallas[:140]} · reportada desde el {g.desde:%d/%m}" + (f" ({dias} días)" if dias > 1 else "")
+        if g.tickets:
+            detalle += " · ya tiene ticket abierto " + ", ".join(t.radicado for t in g.tickets[:2])
+        url = (reverse("buzon:monitoreo_radicar") + f"?novedades={g.ids_sin_ticket}") if g.sede else reverse("buzon:monitoreo")
+        items.append(_item(g.lugar, detalle + ".", url, "Crear ticket" if g.sede else "Elegir sede", urgente=dias >= 3))
+    return items
 
 
 def _mantenimientos_por_programar():

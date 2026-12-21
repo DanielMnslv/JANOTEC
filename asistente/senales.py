@@ -1,6 +1,7 @@
 """Lo que el asistente revisa en los datos, sin IA y sin costo.
 
-- ``alertas()``: lo que hoy se está quedando atrás (tickets quietos, visitas próximas incompletas, documentos por
+- ``alertas()``: lo que hay por programar la semana que viene (correos, central de monitoreo y tickets, sin
+  repetir) y lo que hoy se está quedando atrás (tickets quietos, visitas próximas incompletas, documentos por
   vencer, sedes que reinciden, calificaciones bajas, aplazamientos repetidos y datos incompletos).
 - ``resumen_periodo(desde, hasta)``: las cifras de un periodo y su comparación con el periodo anterior, para el
   informe de mejora.
@@ -44,8 +45,9 @@ class Alerta:
     gravedad: str = "media"  # «alta» o «media»
 
     def a_dict(self):
-        """Para el informe. Los documentos del personal van sin ejemplos: llevan nombres de personas."""
-        ejemplos = [] if self.clave == "documentos" else [texto for texto, _url in self.items[:5]]
+        """Para el informe. Los documentos del personal van sin ejemplos (llevan nombres de personas), y lo que hay
+        por programar también (trae asuntos de correos que escribió gente de fuera)."""
+        ejemplos = [] if self.clave in ("documentos", "programar") else [texto for texto, _url in self.items[:5]]
         return {"clave": self.clave, "titulo": self.titulo, "total": self.total, "ejemplos": ejemplos}
 
 
@@ -182,7 +184,19 @@ def datos_incompletos(hoy):
     return a
 
 
-REVISIONES = [sin_recepcionar, tickets_quietos, visitas_incompletas, documentos_por_vencer, aplazados,
+def por_programar(hoy):
+    """18/12/2026: lo que conviene poner en el cronograma de la semana que viene, sin repetir: correos de clientes,
+    fallas de la central de monitoreo y tickets listos para programar (buzon/programar.py)."""
+    from buzon.programar import por_programar as lista
+    renglones = lista(hoy)
+    a = Alerta("programar", "Actividades por programar la próxima semana",
+               "Lo que piden los clientes por correo, lo que reporta la central de monitoreo y los tickets listos. "
+               "Si el cliente y la central hablan de la misma sede, sale una sola vez.", len(renglones), gravedad="alta")
+    a.items = [(r.renglon()[:240], r.url) for r in renglones[:LIMITE]]
+    return a
+
+
+REVISIONES = [por_programar, sin_recepcionar, tickets_quietos, visitas_incompletas, documentos_por_vencer, aplazados,
               calificaciones_bajas, sedes_reincidentes, datos_incompletos]
 
 
