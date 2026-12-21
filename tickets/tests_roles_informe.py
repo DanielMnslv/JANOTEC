@@ -161,3 +161,20 @@ class ActaSinMarcarTests(BaseTickets):
         ticket.refresh_from_db()
         self.assertEqual(ticket.estado, E.PENDIENTE_VISITA)  # parcial: queda pendiente de nueva visita
         self.assertNotContains(self.client.get(reverse("ticket_detalle", args=[ticket.radicado])), "Ya tiene el acta N°")
+
+
+class InformeDesdePendienteTests(BaseTickets):
+    def test_pendiente_de_visita_con_acta_pasa_a_informe(self):
+        from django.utils import timezone
+
+        from .models import ActaSoporte
+        ticket = self.crear_ticket(sede=self.sede_a, estado=E.PENDIENTE_VISITA, asignado_a=self.agente)
+        ActaSoporte.objects.create(numero=100965, fecha=timezone.now(), empresa=self.emp_a, sede=self.sede_a,
+                                   tecnico=self.agente, actividad="Soporte", sistema="CCTV", diagnostico="Sin visual.",
+                                   resultado="parcial", ticket=ticket, origen=ActaSoporte.Origen.PLATAFORMA)
+        self.client.force_login(self.supervisor)
+        self.client.post(reverse("gestionar", args=[ticket.radicado]),
+                         {"visibilidad": "interno", "mensaje": "Se elabora el informe de la visita parcial.",
+                          "estado": E.INFORME, "prioridad": ticket.prioridad, "asignado_a": self.agente.pk})
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.estado, E.INFORME)
