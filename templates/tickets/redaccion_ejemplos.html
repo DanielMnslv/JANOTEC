@@ -24,8 +24,8 @@
 
 {% if por_revisar %}
 <h2 class="h5 mb-2">Correcciones por revisar <span class="badge text-bg-warning">{{ por_revisar|length }}</span></h2>
-<p class="small text-secondary mb-2">Alguien usó la propuesta de Claude y la corrigió antes de guardar. Si su versión
-  está bien escrita, apruébela y quedará como ejemplo.</p>
+<p class="small text-secondary mb-2">Alguien corrigió la propuesta de Claude antes de guardar, o entregó un informe hecho
+  por fuera de la plataforma («Informe subido»). Si esa versión está bien escrita, apruébela y quedará como ejemplo.</p>
 <div class="list-group mb-4">
   {% for e in por_revisar %}
   <div class="list-group-item">

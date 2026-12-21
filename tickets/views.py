@@ -238,7 +238,17 @@ def nuevo_ticket(request):
     if request.user.es_cliente and not request.user.empresa_id:
         messages.error(request, "Su usuario no está vinculado a una empresa. Contacte a JANOTEC.")
         return redirect("mis_tickets")
-    form = RadicacionForm(request.POST or None, request.FILES or None, usuario=request.user)
+    # 17/12/2026: radicar desde un correo de cliente (buzón del Coordinador TIC): el formulario llega prellenado
+    from buzon import views as buzon
+    correo_origen = buzon.correo_para_radicar(request.user, request.POST.get("correo") or request.GET.get("correo"))
+    iniciales = buzon.iniciales_de(correo_origen, request.GET.get("empresa")) if correo_origen and request.method != "POST" else None
+    # 18/12/2026: radicar las novedades de una sede que reportó la central de monitoreo
+    from buzon import monitoreo
+    novedades_origen = [] if correo_origen else monitoreo.novedades_para_radicar(
+        request.user, request.POST.get("novedades") or request.GET.get("novedades"))
+    if novedades_origen and request.method != "POST":
+        iniciales = monitoreo.iniciales_de(novedades_origen)
+    form = RadicacionForm(request.POST or None, request.FILES or None, usuario=request.user, initial=iniciales)
     if request.method == "POST" and form.is_valid():
         with transaction.atomic():
             ticket = form.save(commit=False)
@@ -260,6 +270,10 @@ def nuevo_ticket(request):
                 mensaje=f"Solicitud registrada{quien}.", estado_nuevo=E.GENERADO,
             )
             _guardar_adjuntos(ticket, form.cleaned_data["archivos"], request.user, seg)
+        if correo_origen:
+            buzon.ticket_creado(correo_origen, ticket, request.user)
+        if novedades_origen:
+            monitoreo.ticket_creado(novedades_origen, ticket, request.user)
         notificaciones.ticket_creado(ticket)
         messages.success(
             request,
@@ -267,7 +281,9 @@ def nuevo_ticket(request):
             "El área técnica la recepcionará y la programará en el cronograma; las respuestas llegarán a los correos indicados.",
         )
         return redirect(ticket)
-    return render(request, "tickets/cliente_nuevo.html", {"form": form})
+    return render(request, "tickets/cliente_nuevo.html", {"form": form, "correo_origen": correo_origen,
+                                                         "novedades_origen": novedades_origen,
+                                                         "ids_novedades": ",".join(str(n.pk) for n in novedades_origen)})
 
 
 @login_required
@@ -1723,9 +1739,22 @@ def entregar_informe(request, radicado):
             Seguimiento.objects.create(ticket=ticket, autor=request.user, tipo=Seguimiento.Tipo.NOTA_INTERNA, interno=True,
                                        mensaje=f"Entrega urgente sin aprobación de dirección. Motivo: {motivo_urgencia}")
             transaction.on_commit(lambda: notificaciones.informe_urgente(ticket, request.user, motivo_urgencia, destino))
+        aprendido = ""
         for a in archivos:
             Adjunto.objects.create(ticket=ticket, seguimiento=seg, archivo=a, nombre_original=a.name[:255], tamano=a.size,
                                    subido_por=request.user, es_informe=True)
+            if not aprendido and request.user.es_supervisor:
+                # Un informe hecho por fuera: se compara con el de la plataforma para que ella aprenda (nunca frena la entrega)
+                from .aprender_informe import aprender
+                try:
+                    with transaction.atomic():
+                        aprendido = aprender(ticket, borrador, a, a.name, request.user)
+                except Exception:  # noqa: BLE001
+                    import logging
+                    logging.getLogger(__name__).exception("No se pudo comparar el informe subido de %s", ticket.radicado)
+        if aprendido:
+            messages.info(request, f"La plataforma comparó su informe con el que ella redactó: el suyo trae {aprendido}. "
+                                   "Quedó en Gestión → Ejemplos de redacción para que lo apruebe y aprenda de él.")
         if aprobado:  # el informe que coordinación pasó a limpio
             _adjuntar_informe_aprobado(ticket, seg, aprobado, request.user)
         if destino == "comercial":
