@@ -49,6 +49,31 @@ def es_interno(correo):
     return Usuario.objects.filter(email__iexact=correo).exclude(rol=Usuario.Rol.CLIENTE).exists()
 
 
+def central_de_monitoreo():
+    """Los correos de la central de monitoreo de Seguridad Jano: escriben desde un dominio propio, pero lo que piden
+    (una visita por una falla de un cliente) es trabajo que hay que radicar (23/12/2026)."""
+    texto = os.environ.get("BUZON_CENTRAL_SOLICITUDES", "lidercentral@seguridadjano.com")
+    return {c.strip().lower() for c in texto.split(",") if "@" in c}
+
+
+def sedes_en_texto(texto, maximo=3):
+    """Las sedes cliente que el texto nombra («…alarma de Llanogas Chipaque»): cuenta cuántas palabras propias de la sede
+    y de su empresa aparecen. Devuelve las mejores (la primera es la más probable)."""
+    from buzon.monitoreo import VACIAS, normalizar
+
+    palabras = set(normalizar(texto).split())
+    puntajes = []
+    for s in Sede.objects.filter(activa=True, empresa__activa=True, empresa__es_del_grupo=False).select_related("empresa"):
+        de_sede = {p for p in set(normalizar(s.nombre).split()) - VACIAS - {"principal", "oficina", "punto", "eds"} if len(p) > 3}
+        de_empresa = {p for p in set(normalizar(s.empresa.razon_social).split()) - VACIAS
+                      - {"empresa", "servicios", "publicos", "bic", "esp", "colombia", "sociedad"} if len(p) > 3}
+        if not de_sede or not de_sede <= palabras:
+            continue
+        puntajes.append((len(de_sede) * 2 + len(de_empresa & palabras), s))
+    puntajes.sort(key=lambda x: -x[0])
+    return [s for _, s in puntajes[:maximo]]
+
+
 def _coincide(texto, correo, por_dominio):
     correos = _lista(texto)
     if por_dominio:

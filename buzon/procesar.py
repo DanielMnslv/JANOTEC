@@ -31,6 +31,7 @@ _TELEFONO = re.compile(r"(?<!\d)(3\d{2})[\s.-]?(\d{3})[\s.-]?(\d{4})(?!\d)")
 _CITA = re.compile(
     r"^\s*(>|(El|On)\s.{5,200}(escribió|wrote)\s*:?\s*$|-{2,}\s*(Mensaje original|Original Message|Mensaje reenviado|"
     r"Forwarded message)|_{10,}\s*$|(De|From)\s*:\s*\S.*$)", re.I)
+_BARRIDO = re.compile(r"barrido|reporte diario|informe diario", re.I)  # el reporte rutinario de la central, no una solicitud
 _AUTOMATICOS = ("mailer-daemon", "postmaster", "no-reply", "noreply", "no_reply", "donotreply", "notificaciones@",
                 "notifications@")
 
@@ -178,14 +179,22 @@ def procesar(crudo):
     if reporte:  # 18/12/2026: el reporte diario de la central de monitoreo (Excel adjunto)
         MensajeLeido.objects.create(huella=marca, motivo="reporte de monitoreo")
         return Resultado("reporte", "reporte de monitoreo", reporte=reporte)
-    if clientes.es_interno(remitente):
-        return ignorar("de JANOTEC")
-    empresas = clientes.empresas_del_remitente(remitente)
-    if not empresas:
-        return ignorar("remitente sin cliente")
-
     asunto = str(mensaje.get("subject") or "").strip()[:300]
     texto = texto_del_mensaje(mensaje)
+    nota = ""
+    if remitente in clientes.central_de_monitoreo() and not _BARRIDO.search(asunto):
+        # 23/12/2026: la central pide una visita por la falla de un cliente: se avisa con la sede que nombra
+        sedes = clientes.sedes_en_texto(f"{asunto}\n{texto}")
+        empresas = list(dict.fromkeys(s.empresa for s in sedes))
+        nota = ("Lo envía la central de monitoreo" + (f" · sede probable: {sedes[0].nombre} ({sedes[0].empresa})"
+                                                       if sedes else " · no se reconoció la sede: elíjala al radicar"))[:300]
+    elif clientes.es_interno(remitente):
+        return ignorar("de JANOTEC")
+    else:
+        empresas = clientes.empresas_del_remitente(remitente)
+        if not empresas:
+            return ignorar("remitente sin cliente")
+
     ticket = _ticket_mencionado(asunto, texto)
     clase = (CorreoCliente.Clase.RESPUESTA if ticket else
              CorreoCliente.Clase.COTIZACION if _COTIZACION.search(f"{asunto} {texto[:500]}") else
@@ -194,6 +203,8 @@ def procesar(crudo):
     hilo = hilo_de(asunto, remitente)
     datos = {"remitente": remitente, "remitente_nombre": (nombre or "").strip()[:200], "asunto": asunto,
              "cuerpo": texto, "adjuntos": _adjuntos(mensaje), "telefono": telefono_en(texto)}
+    if nota:
+        datos["nota"] = nota
     with transaction.atomic():
         correo = (CorreoCliente.objects.select_for_update()
                   .filter(hilo=hilo, recibido__gte=recibido - timedelta(days=DIAS_HILO)).order_by("-recibido").first())
