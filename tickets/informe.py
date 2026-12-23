@@ -49,10 +49,33 @@ def actas_del_ticket(ticket):
     return list(ticket.actas.prefetch_related("equipos__fotos").order_by("fecha"))
 
 
+_HECHO = __import__("re").compile(
+    r"^(se (realiz|hizo|hace|efectu|dej|reemplaz|cambi|configur|instal|verific)|qued|el sistema qued)", __import__("re").I)
+_CORRECCIONES = ((r"(\d)\s*volteos\b", r"\1 voltios"), (r"\bvolteos\b", "voltios"), (r"\bhikconnet\b", "Hik-Connect"), (r"\breemplaza de\b", "reemplazo de"))
+
+
+def _frase(texto):
+    """Una línea del acta lista para el informe: errores comunes corregidos, mayúscula inicial y punto final."""
+    import re as _re
+    t = " ".join((texto or "").split())
+    for patron, cambio in _CORRECCIONES:
+        t = _re.sub(patron, cambio, t, flags=_re.I)
+    if t and not t.endswith((".", ":", ";")):
+        t += "."
+    return t[:1].upper() + t[1:]
+
+
 def _sistemas(actas):
-    """Los sistemas intervenidos en las actas, en palabras (CCTV y GPS en mayúscula, los demás en minúscula)."""
-    return _y([a.get_sistema_display_corto() if a.sistema in ("CCTV", "GPS") else a.get_sistema_display_corto().lower()
-               for a in actas if a.sistema])
+    """Los sistemas intervenidos en las actas, en palabras (CCTV y GPS en mayúscula, los demás en minúscula).
+    23/12/2026: si el acta dice CCTV pero el diagnóstico o los equipos hablan también de la alarma, se nombran ambos."""
+    nombres = list(dict.fromkeys(a.get_sistema_display_corto() if a.sistema in ("CCTV", "GPS")
+                                 else a.get_sistema_display_corto().lower() for a in actas if a.sistema))
+    texto = " ".join(f"{a.diagnostico} {a.observaciones} " + " ".join(f"{e.equipo} {e.observaciones}" for e in a.equipos.all())
+                     for a in actas).lower()
+    for palabra, nombre in (("alarma", "alarma"), ("cctv", "CCTV"), ("cámara", "CCTV"), ("camara", "CCTV")):
+        if palabra in texto and not any(nombre.lower() in n.lower() for n in nombres):
+            nombres.append(nombre)
+    return _y(nombres)
 
 
 def _trabajos(actas, articulo=True):
@@ -84,7 +107,7 @@ def _n(cantidad, singular, plural):
 
 def _lista_equipos(equipos):
     """Los equipos en una línea con su cantidad (hasta 15; si hay más, termina en «…»)."""
-    return ", ".join(_minuscula(e.equipo) + (f" ({e.cantidad})" if e.cantidad and e.cantidad not in ("1", "01") else "")
+    return ", ".join(_minuscula(_frase(e.equipo).rstrip(".")) + (f" ({e.cantidad})" if e.cantidad and e.cantidad not in ("1", "01") else "")
                      for e in equipos[:15]) + ("…" if len(equipos) > 15 else "")
 
 
@@ -116,12 +139,10 @@ def textos(ticket):
 
     actividades = []
     for a in actas:
-        actividades += InformeBorrador.lineas(a.diagnostico)
-    for a in actas:
         sistema = f" del sistema de {_minuscula(a.get_sistema_display_corto())}" if a.sistema else ""
         for clase, frase in ((EquipoActa.Clase.RETIRADO, "Desmonte y recopilación de los componentes"),
                              (EquipoActa.Clase.INTERVENIDO, "Revisión e intervención de los equipos"),
-                             (EquipoActa.Clase.UTILIZADO, "Instalación de los materiales y equipos")):
+                             (EquipoActa.Clase.UTILIZADO, "Suministro e instalación de materiales y repuestos")):
             lista = [e for e in a.equipos.all() if e.clase == clase]
             if lista:
                 actividades.append(f"{frase}{sistema}: {_lista_equipos(lista)}.")
@@ -160,7 +181,23 @@ def textos(ticket):
             conclusiones.append(f"{_n(len(de_janotec), 'equipo es', 'equipos son')} de JANOTEC (alquiler) y regresan a la bodega.")
     if hay_fotos:
         conclusiones.append("Se realizó el registro fotográfico de la actividad como soporte técnico de la intervención efectuada.")
-    recomendaciones = [l for a in actas for l in InformeBorrador.lineas(a.observaciones)]
+    # Las observaciones del resultado: lo que se hizo o cómo quedó va a las conclusiones; lo que se recomienda, a las
+    # recomendaciones (23/12/2026: antes todo iba a recomendaciones, también «Se realiza mantenimiento…»)
+    hecho = _HECHO
+    propias = []
+    for a in actas:
+        for linea in InformeBorrador.lineas(a.observaciones):
+            (conclusiones if hecho.search(linea.strip()) else propias).append(_frase(linea))
+    recomendaciones = propias + [f"Realizar mantenimiento preventivo del sistema de {sistemas} cada seis meses para conservar su "
+                       "funcionamiento y detectar fallas a tiempo."]
+    texto_equipos = " ".join(f"{e.equipo} {e.observaciones}" for e in equipos).lower()
+    if any(p in texto_equipos for p in ("batería", "bateria", "pila")):
+        recomendaciones.append("Verificar periódicamente el nivel de carga de las baterías del sistema y de las pilas de los "
+                               "sensores, y reemplazarlas al terminar su vida útil.")
+    if any(p in texto_equipos for p in ("balun", "adaptador", "fuente", "cable", "utp")):
+        recomendaciones.append("Proteger el cableado, los balun y los adaptadores de voltaje de la humedad y de golpes, y "
+                               "contar con protección eléctrica (UPS o regulador) para los equipos.")
+    recomendaciones.append("Informar a JANOTEC cualquier novedad en el sistema para su verificación oportuna.")
 
     return {
         "destinatario": str(ticket.empresa),
@@ -301,10 +338,12 @@ def textos_entrega(ticket):
     datos["conclusiones"] = "\n".join([
         f"Se entrega el sistema de {sistemas} instalado, configurado y en funcionamiento.",
         "Los equipos y materiales instalados son los relacionados en la tabla de este informe.",
-        "Se realizó el registro fotográfico de la instalación como soporte de la entrega."])
+        "Se realizó el registro fotográfico de la instalación como soporte de la entrega.",
+        *[_frase(l) for a in actas for l in InformeBorrador.lineas(a.observaciones) if _HECHO.search(l.strip())]])
     datos["recomendaciones"] = "\n".join(["Informar de cualquier novedad presentada en el sistema para su verificación.",
                                          f"Realizar mantenimiento preventivo del sistema de {sistemas} cada seis meses.",
-                                         *[l for a in actas for l in InformeBorrador.lineas(a.observaciones)]])
+                                         *[_frase(l) for a in actas for l in InformeBorrador.lineas(a.observaciones)
+                                           if not _HECHO.search(l.strip())]])
     datos["garantia"] = GARANTIA
     datos["suministros"] = "\n".join(instalados(ticket))
     datos["justificacion"] = ""
@@ -547,7 +586,46 @@ def _datos_informe(borrador, actas, ancho):
     return tabla
 
 
-def _anexo_fotos(celdas, ancho):
+def _relacion_equipos(actas, ancho):
+    """23/12/2026: tabla de lo que se intervino, instaló o retiró en la visita (del acta), con lo que se le hizo a cada uno."""
+    clases = {EquipoActa.Clase.INTERVENIDO: "Intervenido", EquipoActa.Clase.UTILIZADO: "Instalado",
+              EquipoActa.Clase.RETIRADO: "Retirado"}
+    equipos = [e for a in actas for e in a.equipos.all() if e.clase in clases]
+    if not equipos:
+        return None
+    blanco = ParagraphStyle("cab_rel", parent=E_ETIQUETA, textColor=colors.white, fontSize=8)
+    cuerpo = [[Paragraph(x, blanco) for x in ("N°", "CANT", "EQUIPO O MATERIAL", "MARCA", "SERIAL / REF.", "ESTADO",
+                                              "TRABAJO REALIZADO")]]
+    for i, e in enumerate(equipos, 1):
+        cuerpo.append([_p(i, E_CENTRO), _p(e.cantidad or "1", E_CENTRO), _p(_frase(e.equipo).rstrip(".")), _p(e.marca or "N/A"),
+                       _p(e.serial or e.referencia or e.placa or "N/A"), _p(clases[e.clase], E_CENTRO),
+                       _p(_frase(e.observaciones) or "—")])
+    tabla = Table(cuerpo, colWidths=[ancho * x for x in (0.05, 0.07, 0.19, 0.12, 0.13, 0.11, 0.33)], repeatRows=1)
+    tabla.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 0.5, BORDE), ("BACKGROUND", (0, 0), (-1, 0), OLIVA),
+                               ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, TINTE_VERDE]),
+                               ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                               ("TOPPADDING", (0, 0), (-1, -1), 3), ("BOTTOMPADDING", (0, 0), (-1, -1), 3)]))
+    return tabla
+
+
+def _anexo_por_equipo(grupos, ancho):
+    """23/12/2026: el anexo ordenado por equipo: un subtítulo con el equipo (marca y serial) y debajo sus fotos, en
+    marcos iguales de tres por fila; la numeración de las fotos sigue de un equipo al otro."""
+    estilo = ParagraphStyle("grupo_foto", parent=E_ETIQUETA, fontSize=9, leading=12, textColor=OLIVA)
+    partes, n = [], 0
+    for titulo, celdas in grupos:
+        # una tabla por fila: así las fotos siguen en la misma hoja y solo la fila que no cabe pasa a la siguiente
+        filas = [t for t in (_anexo_fotos(celdas[i:i + 3], ancho, desde=n + i) for i in range(0, len(celdas), 3)) if t]
+        if not filas:
+            continue
+        n += len(celdas)
+        cabeza = Paragraph(_esc(titulo), estilo)
+        cabeza.spaceBefore, cabeza.spaceAfter, cabeza.keepWithNext = 6, 3, True
+        partes += [cabeza, *filas]
+    return partes
+
+
+def _anexo_fotos(celdas, ancho, desde=0):
     """Las fotos en una cuadrícula de tres, cada una en su marco del mismo tamaño y con «Foto N.» y su descripción."""
     col = ancho / 3
     alto = 52 * mm
@@ -556,7 +634,7 @@ def _anexo_fotos(celdas, ancho):
         imagen = _foto(foto, col - 12, alto)
         if imagen is None:
             continue
-        marco = Table([[imagen], [Paragraph(f"<b>Foto {len(marcos) + 1}.</b> {_esc(pie[:150])}", E_PIE_FOTO)]],
+        marco = Table([[imagen], [Paragraph(f"<b>Foto {desde + len(marcos) + 1}.</b> {_esc(pie[:150])}", E_PIE_FOTO)]],
                       colWidths=[col - 6], rowHeights=[alto + 6, None])
         marco.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), 0.6, BORDE), ("ALIGN", (0, 0), (-1, -1), "CENTER"),
                                    ("VALIGN", (0, 0), (0, 0), "MIDDLE"), ("BACKGROUND", (0, 1), (-1, 1), TINTE_VERDE),
@@ -637,9 +715,15 @@ def pdf(borrador, definitivo=False):
         n += 1
         return _seccion(f"{n}. {texto}", ancho)
 
-    h += [seccion("INTRODUCCIÓN"), Paragraph(_esc(borrador.introduccion), E_TEXTO),
-          seccion("ACTIVIDADES REALIZADAS"), *_vinetas(borrador.actividades)]
+    h += [seccion("INTRODUCCIÓN"), Paragraph(_esc(borrador.introduccion), E_TEXTO)]
+    diagnostico = [] if borrador.es_estudio else [_frase(l) for a in actas for l in InformeBorrador.lineas(a.diagnostico)]
+    if diagnostico:  # lo que se encontró, tal como quedó en el acta
+        h += [seccion("DIAGNÓSTICO"), *_vinetas("\n".join(diagnostico))]
+    h += [seccion("ACTIVIDADES REALIZADAS"), *_vinetas(borrador.actividades)]
     filas = borrador.filas_requeridas()
+    relacion = None if (filas or borrador.es_estudio) else _relacion_equipos(actas, ancho)
+    if relacion is not None:
+        h += [seccion("RELACIÓN DE EQUIPOS Y MATERIALES"), relacion]
     if filas:
         nombre = "EQUIPOS Y MATERIALES INSTALADOS" if borrador.es_entrega else "EQUIPOS Y MATERIALES REQUERIDOS"
         n += 1
@@ -652,20 +736,28 @@ def pdf(borrador, definitivo=False):
     for z in borrador.zonas.prefetch_related("fotos"):
         pie = z.nombre + (f": {z.descripcion.strip()}" if z.descripcion.strip() else "")
         celdas += [(foto, pie) for foto in z.fotos.all()]
+    grupos = [("Zonas", celdas)] if celdas else []
     for a in ([] if borrador.es_estudio else actas):  # en el estudio las fotos del acta ya son las zonas
-        for e in a.equipos.all():
-            celdas += [(foto, " ".join(x for x in (e.equipo, e.marca, e.referencia) if x)) for foto in e.fotos.all()]
-        celdas += [(ev, ev.get_etapa_display()) for ev in a.evidencias.all() if ev.es_imagen]
-    anexo = _anexo_fotos(celdas, ancho)
-    if anexo is not None:
-        h += [seccion("ANEXO DE EVIDENCIAS FOTOGRÁFICAS"), anexo]
+        for i, e in enumerate(a.equipos.all(), 1):
+            fotos = list(e.fotos.all())
+            if fotos:
+                nombre = _frase(e.equipo).rstrip(".")
+                titulo = f"{len(grupos) + 1}. {nombre}" + "".join(f" · {x}" for x in (e.marca, e.serial and f"Serial {e.serial}") if x)
+                grupos.append((titulo, [(foto, nombre) for foto in fotos]))
+        sueltas = [(ev, "Ubicación de la visita" if "ubicaci" in ev.nombre_original.lower() else ev.get_etapa_display())
+                   for ev in a.evidencias.all() if ev.es_imagen]
+        if sueltas:
+            grupos.append((f"{len(grupos) + 1}. Evidencias del trabajo", sueltas))
+    anexo = (_anexo_por_equipo(grupos, ancho) if len(grupos) > 1 or (grupos and grupos[0][0] != "Zonas")
+             else [t for t in [_anexo_fotos(celdas, ancho)] if t is not None])
+    if anexo:
+        h += [seccion("ANEXO DE EVIDENCIAS FOTOGRÁFICAS"), *anexo]
 
     # Cierre: conclusiones, recomendaciones y garantía; la última parte va junto a la firma para que no quede sola
     h += [seccion("CONCLUSIONES"), *_vinetas(borrador.conclusiones)]
     cierre = []
-    if borrador.recomendaciones.strip():
-        h += [seccion("RECOMENDACIONES")]
-        cierre = _vinetas(borrador.recomendaciones)
+    if borrador.recomendaciones.strip():  # el título va con sus viñetas y la firma: no queda solo al pie de una hoja
+        cierre = [seccion("RECOMENDACIONES"), *_vinetas(borrador.recomendaciones)]
     if borrador.garantia.strip():
         h += cierre
         cierre = [seccion("GARANTÍA Y VIDA ÚTIL"), Paragraph(_esc(borrador.garantia), E_TEXTO)]

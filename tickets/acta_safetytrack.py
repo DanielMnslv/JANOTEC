@@ -278,7 +278,7 @@ def crear(ticket, archivo, usuario):
                                          imagen=ContentFile(datos["firmas"][clave][1], name=f"st{acta.numero}_{clave}.png"))
         if datos["ubicacion"]:
             EvidenciaActa.objects.create(acta=acta, etapa=EvidenciaActa.Etapa.RESULTADO, subido_por=usuario,
-                                         nombre_original="Ubicación de la visita (mapa del acta)",
+                                         nombre_original="Ubicación de la visita.png",
                                          archivo=ContentFile(datos["ubicacion"][1], name=f"st{acta.numero}_ubicacion.png"))
         for i, (nombre, contenido) in enumerate(datos["fotos"], 1):
             EvidenciaActa.objects.create(acta=acta, etapa=EvidenciaActa.Etapa.RESULTADO, subido_por=usuario,
