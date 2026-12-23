@@ -265,8 +265,7 @@ def crear(ticket, archivo, usuario):
     existente = ActaSoporte.objects.filter(numero=datos["numero"]).select_related("ticket").first()
     if existente and existente.ticket_id and existente.ticket_id != ticket.pk:
         raise ValueError(f"El acta N.º {datos['numero']} ya está vinculada a {existente.ticket.radicado}.")
-    if existente and existente.ticket_id == ticket.pk and existente.equipos.exists():
-        raise ValueError(f"El acta N.º {datos['numero']} ya está en este ticket.")
+    # Si ya está en este ticket se vuelve a cargar completa (p. ej. después de una mejora del lector): se reemplaza
     avisos = []
     if datos["cliente"] and _llano(datos["cliente"]).split()[0] not in _llano(ticket.empresa.razon_social):
         avisos.append(f"El acta dice cliente «{datos['cliente']}» y el ticket es de «{ticket.empresa}».")
