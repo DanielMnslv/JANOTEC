@@ -1,4 +1,5 @@
 import os
+import re
 
 from django import forms
 from django.conf import settings
@@ -131,6 +132,33 @@ class ActividadForm(BootstrapMixin, forms.ModelForm):
 
 
 EXTENSIONES_DOCUMENTO = ("pdf", "jpg", "jpeg", "png")
+_PERIODO = re.compile(r"(?<![\d-])(20\d{2})-(0[1-9]|1[0-2])(?![\d-])")
+
+
+def vigencia_planilla(archivo):
+    """23/12/2026: en la planilla PILA el periodo de salud va un mes adelante del de pensión («Pensión 2026-11 ·
+    Salud 2026-12»): los aportes cubren hasta el último día del periodo más reciente. None si no se puede leer."""
+    import calendar
+    from datetime import date
+
+    try:
+        from pypdf import PdfReader
+        archivo.seek(0)
+        texto = " ".join((p.extract_text() or "") for p in PdfReader(archivo).pages[:3])
+    except Exception:  # noqa: BLE001 — una imagen o un PDF escaneado: la fecha la pone quien sube
+        return None
+    finally:
+        try:
+            archivo.seek(0)
+        except Exception:  # noqa: BLE001
+            pass
+    if not re.search(r"salud|pensi", texto, re.I):
+        return None
+    periodos = [(int(a), int(m)) for a, m in _PERIODO.findall(texto)]
+    if not periodos:
+        return None
+    anio, mes = max(periodos)
+    return date(anio, mes, calendar.monthrange(anio, mes)[1])
 
 
 class DocumentoForm(BootstrapMixin, forms.ModelForm):
@@ -156,6 +184,13 @@ class DocumentoForm(BootstrapMixin, forms.ModelForm):
 
     def clean(self):
         datos = super().clean()
+        archivo = datos.get("archivo")
+        if datos.get("tipo") == DocumentoPersonal.Tipo.SEGURIDAD_SOCIAL and archivo \
+                and archivo.name.lower().endswith(".pdf"):
+            vigencia = vigencia_planilla(archivo)
+            if vigencia and (not datos.get("vigente_hasta") or datos["vigente_hasta"] < vigencia):
+                datos["vigente_hasta"] = vigencia  # el periodo de salud de la planilla manda
+                self.instance.vigente_hasta = vigencia
         if datos.get("tipo") in (DocumentoPersonal.Tipo.SEGURIDAD_SOCIAL, DocumentoPersonal.Tipo.ALTURAS) \
                 and not datos.get("vigente_hasta"):
             self.add_error("vigente_hasta", "Indique hasta cuándo está vigente: así la plataforma avisa cuando venza.")

@@ -112,6 +112,18 @@ def iniciales_de(c, empresa_id=None):
     }
     if c.telefono:
         iniciales["contacto_telefono"] = c.telefono
+    from .clientes import central_de_monitoreo
+    if c.remitente in central_de_monitoreo():
+        # 23/12/2026: la central solo reporta la novedad: el contacto del ticket es el cliente (quien aprueba el ingreso
+        # o su encargado), así la autorización de ingreso y las respuestas no le llegan a la central
+        iniciales.pop("contacto_telefono", None)
+        iniciales["descripcion"] = f"Reportado por la central de monitoreo ({c.remitente}).\n\n" + descripcion
+        encargado = empresa.encargado if empresa else None
+        correo = ((empresa.correos_aprobacion or [""])[0] if empresa else "") or (encargado.correo if encargado else "") \
+            or (empresa.email_contacto if empresa else "")
+        nombre = encargado.nombre if encargado and encargado.correo.lower() == correo.lower() else ""
+        iniciales["contacto_email"] = correo
+        iniciales["contacto_nombre"] = nombre or (correo.split("@")[0] if correo else "")
     if empresa:
         iniciales["empresa_nombre"] = empresa.razon_social
     if c.clase == CorreoCliente.Clase.COTIZACION:

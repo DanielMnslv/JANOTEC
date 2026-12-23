@@ -31,3 +31,16 @@ class CentralSolicitudTests(Base):
         self.assertEqual(r.accion, "ignorado")
         r = p.procesar(correo(remitente="j.agudelo@seguridadjano.com", asunto="Servicio temporada decembrina", cuerpo="Hola"))
         self.assertEqual(r.accion, "ignorado")
+
+
+class CentralContactoTests(CentralSolicitudTests):
+    def test_al_radicar_el_contacto_es_quien_aprueba_no_la_central(self):
+        from .views import iniciales_de
+        self.llanogas.aprueban_ingreso = "fcurrea@grupoejemplo.co"
+        self.llanogas.save()
+        r = p.procesar(correo(remitente="lidercentral@seguridadjano.com", asunto="Falla alarma Llanogas Chipaque",
+                              cuerpo=TEXTO + "\n\nLíder central\n310 111 2233"))
+        ini = iniciales_de(r.correo)
+        self.assertEqual(ini["contacto_email"], "fcurrea@grupoejemplo.co")
+        self.assertNotIn("contacto_telefono", ini)
+        self.assertTrue(ini["descripcion"].startswith("Reportado por la central de monitoreo"))
