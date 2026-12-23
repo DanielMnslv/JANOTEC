@@ -59,3 +59,12 @@ class ActaSafetyTrackTests(BaseTickets):
         self.assertTrue(acta.pdf_original)
         # el paso a paso ofrece marcar la visita como ejecutada con esta acta
         self.assertContains(self.client.get(reverse("ticket_detalle", args=[ticket.radicado])), "Ya tiene el acta N° 43003")
+
+
+class CredencialesTests(BaseTickets):
+    def test_no_se_guardan_contrasenas_ni_ip(self):
+        from .acta_safetytrack import sin_credenciales
+        self.assertEqual(sin_credenciales("Contraseña NVR Jano2023."), "Contraseña NVR [reservada].")
+        self.assertEqual(sin_credenciales("Dispositivo IP 192.168.1.21 Contraseña Janotec2006 visual"),
+                         "Dispositivo IP [reservada] Contraseña [reservada] visual")
+        self.assertEqual(sin_credenciales("Se realizó la limpieza de la cámara."), "Se realizó la limpieza de la cámara.")

@@ -25,6 +25,31 @@ RESULTADOS = {"solucionado parcialmente": "parcial", "solucionado": "solucionado
 NO_APLICA = {"no aplica", "n/a", "na", "no", "-", "—"}
 
 
+_CLAVE = re.compile(r"\b(contrase(?:ñ|n)as?|claves?|password|pass|usuario|user|pin)\b((?:\s*[:=]?\s*\S+){1,3})", re.I)
+_IP = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
+_SENSIBLE = re.compile(r"contrase|clave|password|credencial|\bips?\b|direcci(?:o|ó)n(?:es)? ip", re.I)
+
+
+def sin_credenciales(texto):
+    """Las contraseñas, usuarios e IP de los equipos no se guardan ni se publican (van a informes del cliente):
+    «Contraseña NVR Jano2023» → «Contraseña NVR [reservada]»; «IP 192.168.1.21» → «IP [reservada]»."""
+    if not texto:
+        return texto
+    def tapar(m):
+        # después de «contraseña» se tapa la palabra que parece clave (con números o símbolos); «NVR», «del DVR» quedan
+        partes = re.split(r"(\s+)", m.group(2))
+        for i, p in enumerate(partes):
+            limpio = p.strip().strip(".,;:=")
+            if limpio and (re.search(r"\d|[^\w]", limpio) or (limpio != limpio.upper() and limpio != limpio.lower()
+                                                                and len(limpio) > 4)):
+                partes[i] = p.replace(limpio, "[reservada]")
+                break
+        return m.group(1) + "".join(partes)
+
+    t = _CLAVE.sub(tapar, texto)
+    return _IP.sub("[reservada]", t)
+
+
 class ActaIlegible(Exception):
     """El PDF no es un acta de SafetyTrack que se pueda leer."""
 
@@ -98,6 +123,7 @@ def leer(archivo):
     cargos = valor("Cargo")
     tecnico = primero("Apellidos y nombres del técnico")
     nombre_gestor = " ".join(p for p in (gestor.groups() if gestor else ()) if p).strip()
+    firmantes = [l for l in (valor("Firma del técnico", lista=True) or [[]])[0] if l.strip()]
     actividades = [a for a in valor("Actividad realizada", lista=True)[0]] if valor("Actividad realizada") else []
 
     return {
@@ -114,6 +140,7 @@ def leer(archivo):
         "resultado": resultado,
         "observaciones": primero("Observaciones del resultado del soporte"),
         "tecnico": tecnico or nombre_gestor,
+        "firmantes_tecnicos": firmantes,
         "cargo_tecnico": cargos[0] if cargos else "",
         "recibio": primero("Apellidos y nombres representante del cliente")[:150],
         "cargo_recibio": primero("Cargo representante del cliente")[:150],
@@ -184,7 +211,10 @@ def _fotos_y_firmas(lector):
         foto = valor.name.lower().endswith((".jpg", ".jpeg")) and len(valor.data) >= 20_000
         if contexto == "equipo" and foto and por_equipo:
             por_equipo[-1].append(_imagen(valor))
-        elif contexto in ("firma_tecnico", "firma_cliente") and contexto not in firmas:
+        elif contexto == "firma_tecnico" and not foto and len(firmas.get("tecnicos", [])) < 2:
+            firmas.setdefault("tecnicos", []).append(_imagen(valor))
+            firmas.setdefault("firma_tecnico", firmas["tecnicos"][0])
+        elif contexto == "firma_cliente" and contexto not in firmas:
             firmas[contexto] = _imagen(valor)
         elif contexto == "ubicacion" and ubicacion is None and not foto:
             ubicacion = _imagen(valor)
@@ -224,6 +254,14 @@ def crear(ticket, archivo, usuario):
     from .models import ActaSoporte, EquipoActa, EvidenciaActa, FirmaActa, FotoEquipo, Seguimiento
 
     datos = leer(archivo)
+    for campo in ("diagnostico", "observaciones", "actividad", "sistema"):
+        datos[campo] = sin_credenciales(datos[campo])
+    avisos_credenciales = False
+    for e in datos["equipos"]:
+        e["sensible"] = bool(_SENSIBLE.search(f"{e['equipo']} {e['serial']} {e['observaciones']}"))
+        for campo in ("equipo", "serial", "observaciones", "marca"):
+            e[campo] = sin_credenciales(e[campo])
+        avisos_credenciales |= e["sensible"]
     existente = ActaSoporte.objects.filter(numero=datos["numero"]).select_related("ticket").first()
     if existente and existente.ticket_id and existente.ticket_id != ticket.pk:
         raise ValueError(f"El acta N.º {datos['numero']} ya está vinculada a {existente.ticket.radicado}.")
@@ -266,16 +304,28 @@ def crear(ticket, archivo, usuario):
             equipo = EquipoActa.objects.create(
                 acta=acta, clase=_clase(f"{e['equipo']} {e['observaciones']}"), equipo=e["equipo"][:150],
                 marca=e["marca"][:100], serial=e["serial"][:100], cantidad=e["cantidad"][:20], observaciones=e["observaciones"])
-            for j, (nombre, contenido) in enumerate(datos["fotos_equipos"][i] if i < len(datos["fotos_equipos"]) else [], 1):
+            fotos_eq = datos["fotos_equipos"][i] if i < len(datos["fotos_equipos"]) else []
+            if e.get("sensible"):
+                fotos_eq = []  # pantallas con contraseñas e IP: quedan solo en el PDF original
+            for j, (nombre, contenido) in enumerate(fotos_eq, 1):
                 FotoEquipo.objects.create(equipo=equipo, nombre_original=f"{e['equipo'][:60]} {j}"[:255],
                                           archivo=ContentFile(contenido, name=f"st{acta.numero}_e{i + 1}_{j}.jpg"))
                 n_fotos += 1
-        for rol, clave, nombre, cargo in (
-                (FirmaActa.Rol.TECNICO, "firma_tecnico", acta.tecnico_texto, datos["cargo_tecnico"]),
-                (FirmaActa.Rol.CLIENTE, "firma_cliente", datos["recibio"], datos["cargo_recibio"])):
-            if clave in datos["firmas"] and nombre:
-                FirmaActa.objects.create(acta=acta, rol=rol, nombre=nombre[:150], cargo=(cargo or "")[:150],
-                                         imagen=ContentFile(datos["firmas"][clave][1], name=f"st{acta.numero}_{clave}.png"))
+        tecnicos = datos["firmas"].get("tecnicos", [])
+        nombres = datos["firmantes_tecnicos"] or [acta.tecnico_texto]
+        for k, (nombre_img, contenido) in enumerate(tecnicos[:2]):
+            nombre = nombres[k] if k < len(nombres) else (acta.tecnico_texto if k == 0 else "")
+            if nombre:
+                FirmaActa.objects.create(acta=acta, rol=FirmaActa.Rol.TECNICO if k == 0 else FirmaActa.Rol.ACOMPANANTE,
+                                         nombre=nombre[:150], cargo=(datos["cargo_tecnico"] if k == 0 else "")[:150],
+                                         imagen=ContentFile(contenido, name=f"st{acta.numero}_tecnico{k + 1}.png"))
+        if "firma_cliente" in datos["firmas"] and datos["recibio"]:
+            FirmaActa.objects.create(acta=acta, rol=FirmaActa.Rol.CLIENTE, nombre=datos["recibio"][:150],
+                                     cargo=datos["cargo_recibio"][:150],
+                                     imagen=ContentFile(datos["firmas"]["firma_cliente"][1], name=f"st{acta.numero}_cliente.png"))
+        if len(nombres) > 1:
+            acta.tecnico_texto = ", ".join(nombres[:2])[:150]
+            acta.save(update_fields=["tecnico_texto"])
         if datos["ubicacion"]:
             EvidenciaActa.objects.create(acta=acta, etapa=EvidenciaActa.Etapa.RESULTADO, subido_por=usuario,
                                          nombre_original="Ubicación de la visita.png",
@@ -291,6 +341,9 @@ def crear(ticket, archivo, usuario):
                      f"y {len(datos['firmas'])} firma(s)."
                      + (" " + " ".join(avisos) if avisos else "")))
         ticket.save(update_fields=["actualizado"])
+    if avisos_credenciales:
+        avisos.append("El acta traía contraseñas o IP de los equipos: en la plataforma quedaron como «[reservada]» y las fotos "
+                      "de esas pantallas no se pasaron (siguen solo en el PDF original).")
     if not tecnico:
         avisos.append(f"No se encontró en la plataforma al técnico «{acta.tecnico_texto}»: quedó escrito tal cual.")
     return acta, avisos
