@@ -910,8 +910,10 @@ def vincular_acta(request, radicado):
         except (ActaIlegible, ValueError) as e:
             messages.error(request, str(e))
             return redirect(volver + "#actas")
+        from .models import FotoEquipo
         messages.success(request, f"Acta {acta.numero} de SafetyTrack cargada en {ticket.radicado}: {acta.equipos.count()} "
-                                  f"equipo(s) y {acta.evidencias.count()} foto(s).")
+                                  f"equipo(s), {FotoEquipo.objects.filter(equipo__acta=acta).count()} foto(s) de equipos, "
+                                  f"{acta.firmas.count()} firma(s) y {acta.evidencias.count()} evidencia(s).")
         for aviso in avisos:
             messages.warning(request, aviso)
         return redirect(volver + "#actas")

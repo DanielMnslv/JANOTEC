@@ -92,6 +92,7 @@ def leer(archivo):
         vals = valor(etiqueta)
         return vals[0] if vals else ""
 
+    fotos_equipos, firmas, ubicacion, sueltas = _fotos_y_firmas(lector)
     resultado_texto = _llano(primero("Resultado del mantenimiento"))
     resultado = next((v for k, v in RESULTADOS.items() if resultado_texto.startswith(k)), "")
     cargos = valor("Cargo")
@@ -117,25 +118,82 @@ def leer(archivo):
         "recibio": primero("Apellidos y nombres representante del cliente")[:150],
         "cargo_recibio": primero("Cargo representante del cliente")[:150],
         "copia_correo": primero("Copia correo a")[:500],
-        "fotos": _fotos(lector),
+        "fotos_equipos": fotos_equipos, "firmas": firmas, "ubicacion": ubicacion, "fotos": sueltas,
     }
 
 
-def _fotos(lector, maximo=30):
-    """Las fotos del acta (JPEG grandes); los logos, firmas y máscaras son PNG y quedan por fuera."""
-    vistas, fotos = set(), []
+def _recorrido(lector):
+    """Lo que se dibuja en cada página, de arriba abajo: las etiquetas del formato y las imágenes. Así cada foto queda
+    con su equipo (las que siguen a su «Foto del equipo»), cada firma con quien firma y el mapa con la ubicación."""
+    claves = {_llano(e).rstrip(":").strip(): e for e in ETIQUETAS}
+    eventos = []
     for pagina in lector.pages:
-        for imagen in pagina.images:
-            if not imagen.name.lower().endswith((".jpg", ".jpeg")) or len(imagen.data) < 20_000:
-                continue
-            huella = hashlib.md5(imagen.data).hexdigest()
-            if huella in vistas:
-                continue
-            vistas.add(huella)
-            fotos.append((imagen.name, imagen.data))
-            if len(fotos) >= maximo:
-                return fotos
-    return fotos
+        imagenes = {"/" + im.name.rsplit(".", 1)[0]: im for im in pagina.images}
+        propios = []
+
+        def operador(op, args, cm, tm, propios=propios):
+            if op == b"Do" and args and str(args[0]) in imagenes:
+                propios.append((cm[5] + cm[3], "imagen", imagenes[str(args[0])]))
+
+        def texto(t, cm, tm, fuente, tamano, propios=propios):
+            clave = _llano(t).rstrip(":").strip()
+            if clave in claves or clave.startswith("ubicaci"):
+                propios.append((tm[5] * (cm[3] or 1) + cm[5], "etiqueta", claves.get(clave, "Ubicación")))
+
+        try:
+            pagina.extract_text(visitor_operand_before=operador, visitor_text=texto)
+        except Exception:  # noqa: BLE001
+            continue
+        eventos += [(tipo, valor) for _, tipo, valor in sorted(propios, key=lambda e: -e[0])]
+    return eventos
+
+
+def _imagen(im):
+    """(nombre, bytes) de una imagen del PDF: las fotos tal cual (JPEG); firmas y mapa como PNG con su transparencia."""
+    if im.name.lower().endswith((".jpg", ".jpeg")):
+        return im.name, im.data
+    import io
+    buf = io.BytesIO()
+    im.image.save(buf, format="PNG")
+    return im.name.rsplit(".", 1)[0] + ".png", buf.getvalue()
+
+
+def _fotos_y_firmas(lector):
+    """Fotos de cada equipo (en orden), firmas del técnico y del cliente, el mapa de la ubicación y fotos sueltas."""
+    por_equipo, firmas, sueltas, ubicacion = [], {}, [], None
+    vistas, contexto = set(), None
+    for tipo, valor in _recorrido(lector):
+        if tipo == "etiqueta":
+            if valor == "Equipos":
+                por_equipo.append([])
+                contexto = None
+            elif valor == "Foto del equipo":
+                contexto = "equipo"
+            elif valor == "Firma del técnico":
+                contexto = "firma_tecnico"
+            elif valor == "Firma Representante del cliente":
+                contexto = "firma_cliente"
+            elif valor == "Ubicación":
+                contexto = "ubicacion"
+            elif valor in ("Resultado del mantenimiento", "Asistentes", "Copia correo a"):
+                contexto = "ubicacion" if valor == "Copia correo a" else None
+            continue
+        huella = hashlib.md5(valor.data).hexdigest()
+        if huella in vistas:
+            continue
+        foto = valor.name.lower().endswith((".jpg", ".jpeg")) and len(valor.data) >= 20_000
+        if contexto == "equipo" and foto and por_equipo:
+            por_equipo[-1].append(_imagen(valor))
+        elif contexto in ("firma_tecnico", "firma_cliente") and contexto not in firmas:
+            firmas[contexto] = _imagen(valor)
+        elif contexto == "ubicacion" and ubicacion is None and not foto:
+            ubicacion = _imagen(valor)
+        elif foto:
+            sueltas.append(_imagen(valor))
+        else:
+            continue  # logos y marcas del formato
+        vistas.add(huella)
+    return por_equipo, firmas, ubicacion, sueltas
 
 
 def tecnico_de(nombre):
@@ -163,7 +221,7 @@ def _clase(observaciones):
 def crear(ticket, archivo, usuario):
     """Crea (o completa, si ya estaba importada sin ticket) el acta de SafetyTrack y la liga al ticket.
     Devuelve (acta, avisos). Lanza ActaIlegible o ValueError con el motivo si no se puede."""
-    from .models import ActaSoporte, EquipoActa, EvidenciaActa, Seguimiento
+    from .models import ActaSoporte, EquipoActa, EvidenciaActa, FirmaActa, FotoEquipo, Seguimiento
 
     datos = leer(archivo)
     existente = ActaSoporte.objects.filter(numero=datos["numero"]).select_related("ticket").first()
@@ -201,10 +259,27 @@ def crear(ticket, archivo, usuario):
         archivo.seek(0)
         acta.pdf_original.save(f"ACTA_SOPORTE_{acta.numero}.pdf", ContentFile(archivo.read()), save=True)
         acta.equipos.all().delete()
-        for e in datos["equipos"]:
-            EquipoActa.objects.create(acta=acta, clase=_clase(f"{e['equipo']} {e['observaciones']}"), equipo=e["equipo"][:150],
-                                      marca=e["marca"][:100], serial=e["serial"][:100], cantidad=e["cantidad"][:20],
-                                      observaciones=e["observaciones"])
+        acta.firmas.all().delete()
+        acta.evidencias.all().delete()
+        n_fotos = 0
+        for i, e in enumerate(datos["equipos"]):
+            equipo = EquipoActa.objects.create(
+                acta=acta, clase=_clase(f"{e['equipo']} {e['observaciones']}"), equipo=e["equipo"][:150],
+                marca=e["marca"][:100], serial=e["serial"][:100], cantidad=e["cantidad"][:20], observaciones=e["observaciones"])
+            for j, (nombre, contenido) in enumerate(datos["fotos_equipos"][i] if i < len(datos["fotos_equipos"]) else [], 1):
+                FotoEquipo.objects.create(equipo=equipo, nombre_original=f"{e['equipo'][:60]} {j}"[:255],
+                                          archivo=ContentFile(contenido, name=f"st{acta.numero}_e{i + 1}_{j}.jpg"))
+                n_fotos += 1
+        for rol, clave, nombre, cargo in (
+                (FirmaActa.Rol.TECNICO, "firma_tecnico", acta.tecnico_texto, datos["cargo_tecnico"]),
+                (FirmaActa.Rol.CLIENTE, "firma_cliente", datos["recibio"], datos["cargo_recibio"])):
+            if clave in datos["firmas"] and nombre:
+                FirmaActa.objects.create(acta=acta, rol=rol, nombre=nombre[:150], cargo=(cargo or "")[:150],
+                                         imagen=ContentFile(datos["firmas"][clave][1], name=f"st{acta.numero}_{clave}.png"))
+        if datos["ubicacion"]:
+            EvidenciaActa.objects.create(acta=acta, etapa=EvidenciaActa.Etapa.RESULTADO, subido_por=usuario,
+                                         nombre_original="Ubicación de la visita (mapa del acta)",
+                                         archivo=ContentFile(datos["ubicacion"][1], name=f"st{acta.numero}_ubicacion.png"))
         for i, (nombre, contenido) in enumerate(datos["fotos"], 1):
             EvidenciaActa.objects.create(acta=acta, etapa=EvidenciaActa.Etapa.RESULTADO, subido_por=usuario,
                                          nombre_original=f"foto_{i}_{nombre}"[:255],
@@ -212,7 +287,8 @@ def crear(ticket, archivo, usuario):
         Seguimiento.objects.create(
             ticket=ticket, autor=usuario, tipo=Seguimiento.Tipo.NOTA_INTERNA, interno=True,
             mensaje=(f"Se cargó el acta N.º {acta.numero} de SafetyTrack ({timezone.localtime(fecha):%d/%m/%Y}, "
-                     f"{acta.tecnico_texto}) desde su PDF: {len(datos['equipos'])} equipo(s) y {len(datos['fotos'])} foto(s)."
+                     f"{acta.tecnico_texto}) desde su PDF: {len(datos['equipos'])} equipo(s), {n_fotos + len(datos['fotos'])} foto(s) "
+                     f"y {len(datos['firmas'])} firma(s)."
                      + (" " + " ".join(avisos) if avisos else "")))
         ticket.save(update_fields=["actualizado"])
     if not tecnico:
