@@ -94,6 +94,11 @@
         <input type="number" name="numero" id="numero-acta" class="form-control form-control-sm" style="max-width:9rem" placeholder="N.º de acta" required min="1">
         <button class="btn btn-sm btn-outline-primary">Vincular acta</button>
       </form>
+      <form method="post" action="{% url 'vincular_acta' ticket.radicado %}" enctype="multipart/form-data" class="card-body border-top pt-2 d-flex flex-wrap align-items-center gap-2">{% csrf_token %}
+        <label class="small text-muted-jn" for="pdf-safetytrack"><i class="bi bi-file-earmark-arrow-up"></i> ¿La hicieron en SafetyTrack? Suba el PDF y se crea el acta con sus equipos y fotos:</label>
+        <input type="file" name="pdf_safetytrack" id="pdf-safetytrack" accept=".pdf" class="form-control form-control-sm" style="max-width:22rem" required>
+        <button class="btn btn-sm btn-outline-primary">Cargar acta</button>
+      </form>
       {% endif %}
     </div>
     {% endif %}

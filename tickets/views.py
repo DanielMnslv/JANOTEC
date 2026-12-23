@@ -902,6 +902,19 @@ def vincular_acta(request, radicado):
     if not _puede_vincular_acta(request.user, ticket):
         raise PermissionDenied
     volver = reverse("ticket_detalle", args=[ticket.radicado])
+    pdf = request.FILES.get("pdf_safetytrack")
+    if pdf:  # 23/12/2026: el acta de SafetyTrack en PDF se convierte en el acta de la plataforma, sin transcribir
+        from .acta_safetytrack import ActaIlegible, crear
+        try:
+            acta, avisos = crear(ticket, pdf, request.user)
+        except (ActaIlegible, ValueError) as e:
+            messages.error(request, str(e))
+            return redirect(volver + "#actas")
+        messages.success(request, f"Acta {acta.numero} de SafetyTrack cargada en {ticket.radicado}: {acta.equipos.count()} "
+                                  f"equipo(s) y {acta.evidencias.count()} foto(s).")
+        for aviso in avisos:
+            messages.warning(request, aviso)
+        return redirect(volver + "#actas")
     numero = request.POST.get("numero", "").strip()
     acta = ActaSoporte.objects.select_related("empresa", "sede", "ticket").filter(numero=numero).first() if numero.isdigit() else None
     if acta is None:
