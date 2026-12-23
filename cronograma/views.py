@@ -50,6 +50,11 @@ def _contactos_por_persona():
         p = personas.setdefault(c.nombre.strip().lower(), {"nombre": c.nombre, "correos": []})
         if c.email.lower() not in [x.lower() for x in p["correos"]]:
             p["correos"].append(c.email)
+    from accounts.models import Usuario
+
+    principales = {e.lower() for e in Usuario.objects.filter(is_active=True).exclude(email="").values_list("email", flat=True)}
+    for p in personas.values():  # primero el correo con que la persona usa la plataforma (23/12/2026: Pedro, sst@)
+        p["correos"].sort(key=lambda c: c.lower() not in principales)
     return [{"nombre": p["nombre"], "email": " ; ".join(p["correos"])} for p in personas.values()]
 
 

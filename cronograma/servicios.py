@@ -496,8 +496,14 @@ def solicitar_vehiculo(actividad, autor=None):
 
 
 def correos_sst():
-    """Todos los buzones activos de SST (10/12/2026: Pedro Martínez usa p.martinez@ y sst@janotec.app)."""
-    return Contacto.correos_de(Contacto.Tipo.SST, settings.NOTIFICAR_SST_EMAIL)
+    """Todos los buzones activos de SST, primero el principal: el correo del usuario con rol SST.
+    (23/12/2026: Pedro Martínez usa sst@janotec.app como principal y p.martinez@seguridadjano.com como secundario.)"""
+    from accounts.models import Usuario
+
+    correos = Contacto.correos_de(Contacto.Tipo.SST, settings.NOTIFICAR_SST_EMAIL)
+    principales = {e.lower() for e in Usuario.objects.filter(rol="sst", is_active=True).exclude(email="")
+                   .values_list("email", flat=True)}
+    return sorted(correos, key=lambda c: c.lower() not in principales)
 
 
 def correo_sst():
