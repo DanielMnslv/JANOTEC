@@ -57,3 +57,12 @@ class EquipoInstaladoAdmin(admin.ModelAdmin):
     list_filter = ("sistema", "propiedad", "estado")
     search_fields = ("tipo", "marca", "modelo", "serial", "placa", "sede__nombre", "sede__empresa__razon_social")
     raw_id_fields = ("sede", "creado_por")
+
+
+from .models import PicoPlaca  # noqa: E402
+
+
+@admin.register(PicoPlaca)
+class PicoPlacaAdmin(admin.ModelAdmin):
+    list_display = ("ciudad", "decreto", "desde", "hasta", "franjas", "aprobada", "propuesta_ia")
+    list_filter = ("aprobada", "ciudad")

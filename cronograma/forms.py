@@ -47,6 +47,24 @@ class ActividadForm(BootstrapMixin, forms.ModelForm):
             "encargados": forms.CheckboxSelectMultiple,
         }
 
+    def _revisar_pico_placa(self, datos, ticket):
+        """24/12/2026: no se pide un vehículo en un día y hora en que su placa tiene pico y placa (lo inmovilizan)."""
+        from . import picoplaca
+
+        self.avisos_pico_placa = []
+        placa, fecha = datos.get("vehiculo_placa"), datos.get("fecha")
+        inicio, fin = datos.get("hora_inicio"), datos.get("hora_fin")
+        if not (placa and fecha and inicio and fin) or self.has_error("vehiculo_placa"):
+            return
+        hasta = datos.get("vehiculo_hasta") or datos.get("fecha_hasta") or fecha
+        destino = picoplaca.ciudad_destino(ticket, datos.get("sede") or "")
+        salida = datos.get("vehiculo_hora_salida")
+        bloqueos, avisos = picoplaca.revisar(placa, fecha, hasta, salida, inicio, fin, destino)
+        self.avisos_pico_placa = avisos
+        if bloqueos:
+            otras = picoplaca.sugerencias(placa, fecha, hasta, salida, inicio, fin, destino, self.instance.pk)
+            self.add_error("vehiculo_placa", " ".join(bloqueos[:3] + otras))
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         from accounts.models import Empresa, Sede
@@ -114,6 +132,7 @@ class ActividadForm(BootstrapMixin, forms.ModelForm):
                 datos["vehiculo_hasta"] = datos.get("fecha_hasta") or fecha  # el vehículo, por defecto, todos los días de la visita
             elif fecha and hasta and hasta < fecha:
                 self.add_error("vehiculo_hasta", "La finalización del recorrido no puede ser antes de la salida.")
+            self._revisar_pico_placa(datos, ticket)
         else:
             datos["vehiculo_placa"], datos["vehiculo_conductor"], datos["vehiculo_hasta"] = "", None, None
             datos["vehiculo_hora_salida"] = None

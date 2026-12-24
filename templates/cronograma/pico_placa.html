@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block titulo %}Pico y placa{% endblock %}
+{% block contenido %}
+<h1 class="h3 page-title mb-1">Pico y placa de los vehículos</h1>
+<p class="text-muted-jn mb-3">El cronograma no deja pedir un vehículo el día y la hora en que su placa tiene restricción, y propone el otro vehículo o una hora de salida. Los vehículos salen de {{ base }}.</p>
+{% include "cronograma/_pestanas.html" %}
+
+{% if propuestas %}
+<div class="card mb-4 border-warning"><div class="card-body">
+  <h2 class="h6 fw-bold"><i class="bi bi-robot"></i> La IA encontró reglas nuevas: compárelas con el decreto antes de aprobarlas</h2>
+  {% for r in propuestas %}
+  <div class="border rounded p-3 mb-2" style="background:#fff8e6">
+    <div class="fw-semibold">{{ r.ciudad }} · {{ r.decreto|default:"sin número de decreto" }} · del {{ r.desde|date:"d/m/Y" }}{% if r.hasta %} al {{ r.hasta|date:"d/m/Y" }}{% endif %}</div>
+    <div class="small">{% for d, g in r.tabla %}<span class="badge text-bg-light border me-1">{{ d }}: {{ g }}</span>{% endfor %} · {{ r.franjas }}{% if r.aplica_festivos %} · también festivos{% endif %}</div>
+    {% if r.notas %}<div class="small text-muted-jn mt-1">{{ r.notas }}</div>{% endif %}
+    {% if r.fuente %}<a class="small" href="{{ r.fuente }}" target="_blank" rel="noopener">Ver la fuente</a>{% endif %}
+    <form method="post" class="mt-2 d-flex gap-2">{% csrf_token %}<input type="hidden" name="regla" value="{{ r.pk }}">
+      <button class="btn btn-sm btn-success" name="accion" value="aprobar"><i class="bi bi-check2"></i> Aprobar</button>
+      <a class="btn btn-sm btn-outline-secondary" href="{% url 'admin:cronograma_picoplaca_change' r.pk %}">Corregir</a>
+      <button class="btn btn-sm btn-outline-danger" name="accion" value="descartar">Descartar</button>
+    </form>
+  </div>
+  {% endfor %}
+</div></div>
+{% endif %}
+
+{% if falta_base %}
+<div class="alert alert-info"><i class="bi bi-info-circle"></i> {{ base }} no tiene pico y placa registrado para los próximos 14 días. Mientras no salga el decreto nuevo, los vehículos circulan sin restricción.{% if ia_activa %} La IA lo busca todos los días y avisa cuando aparezca.{% endif %}</div>
+{% endif %}
+
+{% if conflictos %}
+<div class="card mb-4 border-danger"><div class="card-body">
+  <h2 class="h6 fw-bold text-danger"><i class="bi bi-exclamation-triangle"></i> Actividades ya programadas que quedaron con pico y placa</h2>
+  <ul class="mb-0">{% for a, bloqueos in conflictos %}
+    <li><a href="{% url 'cronograma:semana' %}?d={{ a.fecha|date:'Y-m-d' }}">{{ a.fecha|date:"D d/m" }} · {{ a.cliente }}{% if a.sede %} · {{ a.sede }}{% endif %}</a>: {{ bloqueos|first }}</li>
+  {% endfor %}</ul>
+</div></div>
+{% endif %}
+
+<div class="row g-4">
+  <div class="col-lg-6">
+    <div class="card"><div class="card-body">
+      <h2 class="h6 fw-bold">Próximos 14 días en {{ base }}</h2>
+      <table class="table table-sm align-middle mb-0">
+        <thead><tr><th>Día</th>{% for placa, nombre, t in calendario.0.2 %}<th>{{ nombre }}</th>{% endfor %}</tr></thead>
+        <tbody>{% for dia, festivo, placas in calendario %}
+          <tr{% if dia == hoy %} class="table-active"{% endif %}><td class="text-nowrap">{{ dia|date:"D d/m" }}{% if festivo %} <span class="badge text-bg-light border">{{ festivo }}</span>{% endif %}</td>
+            {% for placa, nombre, textos in placas %}<td>{% if textos %}<span class="text-danger fw-semibold"><i class="bi bi-sign-stop"></i> {{ textos|join:" y " }}</span>{% else %}<span class="text-success">Libre</span>{% endif %}</td>{% endfor %}
+          </tr>{% endfor %}</tbody>
+      </table>
+    </div></div>
+  </div>
+  <div class="col-lg-6">
+    <div class="card"><div class="card-body">
+      <div class="d-flex align-items-center mb-2">
+        <h2 class="h6 fw-bold mb-0">Reglas registradas</h2>
+        <a class="btn btn-sm btn-outline-primary ms-auto" href="{% url 'admin:cronograma_picoplaca_add' %}"><i class="bi bi-plus"></i> Agregar</a>
+        {% if ia_activa %}<form method="post" action="{% url 'cronograma:pico_placa_ia' %}" class="ms-2">{% csrf_token %}<button class="btn btn-sm btn-outline-dark"><i class="bi bi-robot"></i> Buscar decretos con IA</button></form>{% endif %}
+      </div>
+      {% for r in reglas %}
+      <div class="border rounded p-2 mb-2{% if not r.aprobada %} opacity-50{% endif %}">
+        <div class="fw-semibold">{{ r.ciudad }} · {{ r.decreto|default:"sin decreto" }}{% if not r.aprobada %} <span class="badge text-bg-secondary">desactivada</span>{% elif r.hasta and r.hasta < hoy %} <span class="badge text-bg-light border">vencida</span>{% endif %}</div>
+        <div class="small">Del {{ r.desde|date:"d/m/Y" }} {% if r.hasta %}al {{ r.hasta|date:"d/m/Y" }}{% else %}sin fecha final{% endif %} · {{ r.franjas }}</div>
+        <div class="small">{% for d, g in r.tabla %}<span class="badge text-bg-light border me-1">{{ d }}: {{ g }}</span>{% endfor %}</div>
+        {% if r.placas_exentas %}<div class="small text-success">Exentas: {{ r.placas_exentas }}</div>{% endif %}
+        <div class="small mt-1"><a href="{% url 'admin:cronograma_picoplaca_change' r.pk %}">Editar</a>{% if r.fuente %} · <a href="{{ r.fuente }}" target="_blank" rel="noopener">Fuente</a>{% endif %}</div>
+      </div>
+      {% empty %}<p class="text-muted-jn mb-0">Sin reglas.</p>{% endfor %}
+      {% if not ia_activa %}<p class="small text-muted-jn mb-0 mt-2">Para que la IA busque los decretos sola, agregue PICOPLACA_API_KEY en el .env del servidor.</p>{% endif %}
+    </div></div>
+  </div>
+</div>
+{% endblock %}

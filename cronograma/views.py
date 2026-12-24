@@ -175,6 +175,8 @@ def guardar(request, pk=None):
         messages.warning(request, f"{actividad.cliente}: sin correo para notificar; la actividad quedó en rojo.")
     else:
         messages.success(request, f"Actividad guardada: {actividad.cliente} · {servicios.cuando(actividad)}.")
+    for aviso in getattr(form, "avisos_pico_placa", []):
+        messages.warning(request, f"Pico y placa: {aviso}")
     if actividad.vehiculo and not servicios.correo_vehiculos():
         messages.warning(request, "Esta visita requiere vehículo, pero no hay a quién pedirlo: agregue el correo de quien "
                                   "asigna los vehículos en Cronograma → Directorio (tipo «Vehículos»).")
@@ -576,6 +578,64 @@ def configuracion(request):
     ctx = _contexto_semana(request)
     ctx.update(pestana="configuracion", form=form, config=config)
     return render(request, "cronograma/configuracion.html", ctx)
+
+
+@login_required
+@supervisor_requerido
+def pico_placa(request):
+    """Reglas de pico y placa, propuestas de la IA por aprobar, calendario de los vehículos y actividades en conflicto."""
+    from . import picoplaca
+    from .models import PicoPlaca
+
+    if request.method == "POST":
+        regla = get_object_or_404(PicoPlaca, pk=request.POST.get("regla"))
+        accion = request.POST.get("accion")
+        if accion == "aprobar":
+            regla.aprobada, regla.revisada_por = True, request.user
+            regla.save(update_fields=["aprobada", "revisada_por"])
+            messages.success(request, f"Regla aprobada: {regla}. Desde ya bloquea el cronograma.")
+        elif accion in ("descartar", "desactivar"):
+            if regla.propuesta_ia and not regla.aprobada:
+                regla.delete()
+                messages.info(request, "Propuesta descartada.")
+            else:
+                regla.aprobada, regla.revisada_por = False, request.user
+                regla.save(update_fields=["aprobada", "revisada_por"])
+                messages.info(request, f"Regla desactivada: {regla}.")
+        elif accion == "consultar_ia":
+            try:
+                resultados = picoplaca.revisar_con_ia([regla.ciudad])
+            except Exception as e:  # noqa: BLE001
+                messages.error(request, f"No se pudo consultar: {e}")
+            else:
+                for ciudad, texto, _ in resultados:
+                    messages.info(request, f"{ciudad}: {texto}.")
+        return redirect("cronograma:pico_placa")
+    hoy = timezone.localdate()
+    ctx = _contexto_semana(request)
+    ctx.update(
+        pestana="pico_placa", base=picoplaca.ciudad_base(), hoy=hoy,
+        propuestas=PicoPlaca.objects.filter(aprobada=False, propuesta_ia=True),
+        reglas=PicoPlaca.objects.exclude(aprobada=False, propuesta_ia=True),
+        calendario=picoplaca.calendario(14, hoy), conflictos=picoplaca.actividades_en_conflicto(hoy),
+        falta_base=picoplaca.falta_regla_base(hoy), ia_activa=bool(picoplaca.clave()),
+    )
+    return render(request, "cronograma/pico_placa.html", ctx)
+
+
+@login_required
+@supervisor_requerido
+@require_POST
+def pico_placa_ia(request):
+    """Botón «Buscar decretos con IA»: revisa ahora todas las ciudades."""
+    from . import picoplaca
+
+    if not picoplaca.clave():
+        messages.error(request, "La IA no está activada: falta PICOPLACA_API_KEY en el .env del servidor.")
+        return redirect("cronograma:pico_placa")
+    for ciudad, texto, _ in picoplaca.revisar_con_ia(picoplaca.ciudades_a_revisar()):
+        messages.info(request, f"{ciudad}: {texto}.")
+    return redirect("cronograma:pico_placa")
 
 
 def visor(request, token):

@@ -261,6 +261,15 @@ class Actividad(models.Model):
         self.choque = choque[:300]
         return self.choque
 
+    @property
+    def pico_placa(self):
+        """Textos de pico y placa del vehículo pedido (vacío si no hay restricción): se pinta en rojo en el cronograma."""
+        if not hasattr(self, "_pico_placa"):
+            from .picoplaca import para_actividad
+
+            self._pico_placa = para_actividad(self)
+        return self._pico_placa
+
     def cruce_sst(self):
         """La otra actividad con SST que se cruza en el mismo horario (misma persona HSE, o sin persona definida)."""
         otras = Actividad.objects.filter(Actividad.q_entre(self.fecha, self.ultimo_dia), sst=True,
@@ -852,3 +861,79 @@ class EquipoInstalado(models.Model):
     @property
     def en_servicio(self):
         return self.estado != self.Estado.RETIRADO
+
+
+class PicoPlaca(models.Model):
+    """Regla de pico y placa de una ciudad para vehículos particulares (24/12/2026).
+
+    El cronograma no deja pedir un vehículo de JANOTEC en un día y franja en que su placa tiene restricción.
+    Las reglas que propone la IA (cronograma/picoplaca.py, comando revisar_pico_placa) llegan sin aprobar y no
+    cuentan hasta que el Coordinador TIC las revisa contra el decreto y las aprueba.
+    """
+
+    DIAS = ["lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "domingo"]
+
+    ciudad = models.CharField("ciudad o municipio", max_length=100)
+    decreto = models.CharField("decreto o norma", max_length=150, blank=True)
+    desde = models.DateField("rige desde")
+    hasta = models.DateField("rige hasta", null=True, blank=True, help_text="Vacío si el decreto no tiene fecha final.")
+    lunes = models.CharField("lunes: dígitos", max_length=20, blank=True, help_text="Últimos dígitos restringidos, p. ej. 5,6")
+    martes = models.CharField("martes: dígitos", max_length=20, blank=True)
+    miercoles = models.CharField("miércoles: dígitos", max_length=20, blank=True)
+    jueves = models.CharField("jueves: dígitos", max_length=20, blank=True)
+    viernes = models.CharField("viernes: dígitos", max_length=20, blank=True)
+    sabado = models.CharField("sábado: dígitos", max_length=20, blank=True)
+    domingo = models.CharField("domingo: dígitos", max_length=20, blank=True)
+    franjas = models.CharField("horario", max_length=100, default="06:30-09:30, 17:00-20:00",
+                               help_text="Franjas separadas por coma, en formato 24 h: 06:30-09:30, 17:00-20:00")
+    aplica_festivos = models.BooleanField("también aplica en festivos", default=False)
+    placas_exentas = models.CharField("placas exentas", max_length=100, blank=True,
+                                      help_text="Placas de JANOTEC con permiso o exención inscrita (separadas por coma).")
+    fuente = models.URLField("fuente", max_length=500, blank=True)
+    notas = models.TextField(blank=True)
+    aprobada = models.BooleanField("aprobada", default=True,
+                                   help_text="Solo las reglas aprobadas bloquean el cronograma.")
+    propuesta_ia = models.BooleanField("propuesta por la IA", default=False, editable=False)
+    revisada_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                     related_name="+", editable=False)
+    creada = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "regla de pico y placa"
+        verbose_name_plural = "pico y placa"
+        ordering = ["ciudad", "-desde"]
+
+    def __str__(self):
+        hasta = f"{self.hasta:%d/%m/%Y}" if self.hasta else "sin fecha final"
+        return f"{self.ciudad} · {self.desde:%d/%m/%Y} a {hasta}"
+
+    def digitos(self, dia):
+        """Últimos dígitos restringidos ese día de la semana (conjunto de str)."""
+        texto = getattr(self, self.DIAS[dia.weekday()]) or ""
+        return {c for c in texto if c.isdigit()}
+
+    def tabla(self):
+        """[(día, dígitos)] para mostrar la rotación."""
+        nombres = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"]
+        return [(n, getattr(self, d)) for n, d in zip(nombres, self.DIAS) if getattr(self, d)]
+
+    def lista_franjas(self):
+        """[(time inicio, time fin)] leídas de ``franjas``."""
+        from datetime import time
+
+        salida = []
+        for parte in (self.franjas or "").split(","):
+            try:
+                a, b = parte.strip().split("-")
+                ha, ma = (int(x) for x in a.strip().split(":"))
+                hb, mb = (int(x) for x in b.strip().split(":"))
+                salida.append((time(ha, ma), time(hb, mb)))
+            except ValueError:
+                continue
+        return salida
+
+    def exenta(self, placa):
+        return placa.upper() in {p.strip().upper() for p in (self.placas_exentas or "").split(",") if p.strip()}
+
+    def rige(self, dia):
+        return self.desde <= dia and (self.hasta is None or dia <= self.hasta)

@@ -118,3 +118,36 @@ class VehiculoLogisticaTests(BaseCronograma):
         self.assertIn("f.estepa@seguridadjano.com", enviados[0].to)
         self.assertIn("glogistica.jano@gmail.com", enviados[0].to)
         self.assertNotIn("viejo@janotec.test", enviados[0].to)
+
+
+@override_settings(NOTIFICAR_VEHICULOS_EMAIL="")
+class PicoPlacaFormularioTests(BaseCronograma):
+    """24/12/2026: no se programa un vehículo con pico y placa; se sugiere el otro."""
+
+    def setUp(self):
+        super().setUp()
+        from datetime import date
+
+        from .models import PicoPlaca
+
+        PicoPlaca.objects.create(ciudad="Villavicencio", desde=date(2020, 1, 1), lunes="5,6", martes="7,8",
+                                 miercoles="9,0", jueves="1,2", viernes="3,4", franjas="06:30-09:30, 17:00-20:00")
+        self.martes = proximo(1)
+        while self.martes.month == 12 and self.martes.day in (8, 25) or self.martes.weekday() != 1:
+            self.martes += timedelta(days=7)
+
+    def test_bloquea_y_sugiere_el_otro_vehiculo(self):
+        r = self.programar(self.martes, vehiculo="on", vehiculo_placa="JSN758", vehiculo_conductor=self.tec2.pk,
+                           vehiculo_hora_salida="07:00")
+        self.assertContains(r, "JSN758 tiene pico y placa en Villavicencio")
+        self.assertContains(r, "JSP949")
+        self.assertFalse(Actividad.objects.exists())
+        r = self.programar(self.martes, vehiculo="on", vehiculo_placa="JSP949", vehiculo_conductor=self.tec2.pk,
+                           vehiculo_hora_salida="07:00")
+        self.assertTrue(Actividad.objects.exists())
+
+    def test_pagina_de_pico_y_placa(self):
+        self.client.force_login(self.coord)
+        r = self.client.get(reverse("cronograma:pico_placa"))
+        self.assertContains(r, "Próximos 14 días en Villavicencio")
+        self.assertContains(r, "JSN758 · Nissan")

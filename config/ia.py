@@ -67,7 +67,7 @@ def tope_alcanzado(usados_hoy, variable_tope, por_defecto):
 
 
 def pedir(variable_clave, *, sistema, mensajes, modelo=None, max_tokens=16000, esfuerzo=None, esquema=None,
-          timeout=600.0, quien="IA"):
+          timeout=600.0, quien="IA", herramientas=None):
     """Envía la consulta a Claude y devuelve una ``Respuesta``; lanza ``IANoDisponible`` con un mensaje claro.
 
     - ``sistema``: texto o lista de bloques (para marcar con cache_control lo que se repite).
@@ -75,6 +75,7 @@ def pedir(variable_clave, *, sistema, mensajes, modelo=None, max_tokens=16000, e
     - ``esfuerzo``: "low" | "medium" | "high" | "xhigh" | "max" (None = el del modelo).
     - ``esquema``: JSON Schema de la respuesta (objetos con additionalProperties false y todos los campos en required).
     - ``quien``: nombre del módulo para el registro de errores (p. ej. "SECOP", "Asistente TIC").
+    - ``herramientas``: herramientas del servidor de Anthropic, p. ej. la búsqueda web (pico y placa).
     Usa streaming: sirve igual para respuestas cortas y para revisiones largas sin cortes por tiempo de espera.
     """
     if not disponible(variable_clave):
@@ -93,10 +94,17 @@ def pedir(variable_clave, *, sistema, mensajes, modelo=None, max_tokens=16000, e
         config_salida["format"] = {"type": "json_schema", "schema": esquema}
     if config_salida:
         opciones["output_config"] = config_salida
+    if herramientas:
+        opciones["tools"] = herramientas
+    mensajes = list(mensajes)
     try:
-        with cliente.beta.messages.stream(model=nombre_modelo, max_tokens=max_tokens, system=sistema,
-                                          messages=mensajes, **opciones) as flujo:
-            respuesta = flujo.get_final_message()
+        for _ in range(4):  # con búsqueda web el servidor puede pausar el turno («pause_turn»): se continúa
+            with cliente.beta.messages.stream(model=nombre_modelo, max_tokens=max_tokens, system=sistema,
+                                              messages=mensajes, **opciones) as flujo:
+                respuesta = flujo.get_final_message()
+            if respuesta.stop_reason != "pause_turn":
+                break
+            mensajes = mensajes + [{"role": "assistant", "content": respuesta.content}]
     except anthropic.AuthenticationError:
         log.error("%s: la clave %s no es válida", quien, variable_clave)
         raise IANoDisponible("La clave del servicio de IA no es válida. Avise a sistemas.")
