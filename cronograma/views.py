@@ -585,7 +585,7 @@ def configuracion(request):
 def pico_placa(request):
     """Reglas de pico y placa, propuestas de la IA por aprobar, calendario de los vehículos y actividades en conflicto."""
     from . import picoplaca
-    from .models import PicoPlaca
+    from .models import PicoPlaca, RevisionPicoPlaca
 
     if request.method == "POST":
         regla = get_object_or_404(PicoPlaca, pk=request.POST.get("regla"))
@@ -619,6 +619,7 @@ def pico_placa(request):
         reglas=PicoPlaca.objects.exclude(aprobada=False, propuesta_ia=True),
         calendario=picoplaca.calendario(14, hoy), conflictos=picoplaca.actividades_en_conflicto(hoy),
         falta_base=picoplaca.falta_regla_base(hoy), ia_activa=bool(picoplaca.clave()),
+        revisiones=RevisionPicoPlaca.objects.all(), por_revisar=picoplaca.ciudades_a_revisar(hoy, maximo=50),
     )
     return render(request, "cronograma/pico_placa.html", ctx)
 

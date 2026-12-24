@@ -66,6 +66,13 @@
         <div class="small mt-1"><a href="{% url 'admin:cronograma_picoplaca_change' r.pk %}">Editar</a>{% if r.fuente %} · <a href="{{ r.fuente }}" target="_blank" rel="noopener">Fuente</a>{% endif %}</div>
       </div>
       {% empty %}<p class="text-muted-jn mb-0">Sin reglas.</p>{% endfor %}
+      <h2 class="h6 fw-bold mt-3">Municipios revisados por la IA</h2>
+      <p class="small text-muted-jn">Se revisan todos los municipios con sedes de clientes (Meta y otros departamentos) y los destinos de las visitas con vehículo. Con pico y placa: cada semana; sin pico y placa: cada mes, o cada semana si hay una visita con vehículo cerca.</p>
+      <table class="table table-sm small mb-2"><thead><tr><th>Municipio</th><th>Revisado</th><th>Resultado</th></tr></thead><tbody>
+      {% for r in revisiones %}<tr><td>{{ r.ciudad }}{% if r.departamento %} <span class="text-muted-jn">({{ r.departamento }})</span>{% endif %}</td><td class="text-nowrap">{{ r.revisada|date:"d/m/Y" }}</td><td>{% if r.hay_medida %}<span class="text-danger">{{ r.resultado }}</span>{% else %}{{ r.resultado }}{% endif %}</td></tr>
+      {% empty %}<tr><td colspan="3" class="text-muted-jn">Todavía ninguno.</td></tr>{% endfor %}
+      </tbody></table>
+      {% if por_revisar %}<div class="small text-muted-jn">Pendientes ({{ por_revisar|length }}): {% for m, d in por_revisar %}{{ m }}{% if not forloop.last %}, {% endif %}{% endfor %}. Se revisan hasta 8 por día.</div>{% endif %}
       {% if not ia_activa %}<p class="small text-muted-jn mb-0 mt-2">Para que la IA busque los decretos sola, agregue PICOPLACA_API_KEY en el .env del servidor.</p>{% endif %}
     </div></div>
   </div>

@@ -21,7 +21,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from .festivos import es_festivo, nombre_festivo
-from .models import VEHICULOS, Actividad, PicoPlaca
+from .models import VEHICULOS, Actividad, PicoPlaca, RevisionPicoPlaca
 
 log = logging.getLogger(__name__)
 
@@ -33,8 +33,9 @@ def ciudad_base():
 
 
 def normal(texto):
-    """«Bogotá D.C.» → «bogota»: sin tildes, minúsculas y sin el sufijo D.C."""
-    t = unicodedata.normalize("NFKD", texto or "").encode("ascii", "ignore").decode().lower().strip()
+    """«Bogotá D.C.» → «bogota», «Yopal, Casanare» → «yopal»: sin tildes, minúsculas, sin departamento ni D.C."""
+    t = re.split(r",| - |\(", texto or "")[0]
+    t = unicodedata.normalize("NFKD", t).encode("ascii", "ignore").decode().lower().strip()
     t = re.sub(r"\s*,?\s*d\.?\s*c\.?$", "", t)
     return re.sub(r"\s+", " ", t)
 
@@ -113,6 +114,11 @@ def revisar(placa, fecha, hasta, salida, hora_inicio, hora_fin, destino=""):
     hasta = hasta if hasta and hasta >= fecha else fecha
     base = ciudad_base()
     en_base = not destino or normal(destino) == normal(base)
+    if destino and not en_base and not any(reglas_de(destino, fecha + timedelta(days=i)) for i in range((hasta - fecha).days + 1)):
+        rev = RevisionPicoPlaca.objects.filter(clave=normal(destino)).first()
+        if rev is None:
+            avisos.append(f"{destino} todavía no se ha revisado: la IA lo revisa en la próxima revisión (5:45 a. m.). "
+                          "Si sabe que allá hay pico y placa, regístrelo en Cronograma → Pico y placa.")
     salida = salida or hora_inicio
     dia = fecha
     while dia <= hasta:
@@ -260,7 +266,7 @@ def _igual(regla, datos):
             and regla.franjas.replace(" ", "") == datos["franjas"].replace(" ", ""))
 
 
-def consultar_ia(ciudad, hoy=None):
+def consultar_ia(ciudad, hoy=None, departamento=""):
     """Pregunta a Claude (con búsqueda web) la regla de la ciudad. Devuelve el dict ya limpio o lanza ia.IANoDisponible."""
     from config import ia
 
@@ -269,7 +275,7 @@ def consultar_ia(ciudad, hoy=None):
         raise ia.IANoDisponible("La IA no está activada: falta PICOPLACA_API_KEY (o ASISTENTE_API_KEY) en el .env.")
     hoy = hoy or timezone.localdate()
     r = ia.pedir(variable, sistema=SISTEMA, modelo=os.environ.get("PICOPLACA_MODELO", "claude-sonnet-5-5"),
-                 mensajes=[{"role": "user", "content": f"Hoy es {hoy:%Y-%m-%d}. Ciudad: {ciudad}, Colombia. ¿Cuál es el "
+                 mensajes=[{"role": "user", "content": f"Hoy es {hoy:%Y-%m-%d}. Municipio: {ciudad}{', ' + departamento if departamento else ''}, Colombia. Muchos municipios pequeños no tienen pico y placa: en ese caso responde hay_medida false. ¿Cuál es el "
                                                         "pico y placa para vehículos particulares que rige hoy y el "
                                                         "próximo ya decretado?"}],
                  max_tokens=4000, herramientas=[{"type": "web_search_20250305", "name": "web_search", "max_uses": 5}],
@@ -296,12 +302,17 @@ def revisar_con_ia(ciudades, hoy=None):
 
     hoy = hoy or timezone.localdate()
     resultados = []
-    for ciudad in ciudades:
+    for item in ciudades:
+        ciudad, depto = (item, "") if isinstance(item, str) else item
         try:
-            d = consultar_ia(ciudad, hoy)
+            d = consultar_ia(ciudad, hoy, depto)
         except ia.IANoDisponible as e:
             resultados.append((ciudad, f"no se pudo consultar: {e}", None))
             continue
+        RevisionPicoPlaca.objects.update_or_create(clave=normal(ciudad), defaults=dict(
+            ciudad=ciudad, departamento=depto, revisada=timezone.now(), hay_medida=d["hay_medida"],
+            resultado=(f"{d['decreto'] or 'con medida'}" if d["hay_medida"] else "sin pico y placa")
+                      + f" (confianza {d['confianza']})"))
         if not d["hay_medida"] or not d["desde"] or not any(d[c] for c in PicoPlaca.DIAS):
             resultados.append((ciudad, f"la IA no encuentra pico y placa decretado (confianza {d['confianza']})", None))
             continue
@@ -348,19 +359,78 @@ def avisar_propuestas(propuestas):
     notif._enviar("Pico y placa: hay reglas nuevas por aprobar", "\n".join(lineas), sorted(correos))
 
 
-def ciudades_a_revisar(hoy=None, maximo=5):
-    """La ciudad base, las que ya tienen reglas y los destinos de las visitas con vehículo de las próximas 3 semanas."""
+def _sedes_por_ciudad():
+    """{clave: (municipio, departamento)} de las sedes activas de clientes activos."""
+    from accounts.models import Sede
+
+    salida = {}
+    for ciudad, depto in (Sede.objects.filter(activa=True, empresa__activa=True).exclude(ciudad="")
+                          .values_list("ciudad", "departamento").distinct()):
+        salida.setdefault(normal(ciudad), (re.split(r",| - |\(", ciudad)[0].strip(), depto or ""))
+    return salida
+
+
+def ciudades_a_revisar(hoy=None, maximo=None, todas=False):
+    """[(municipio, departamento)] que toca revisar hoy, en orden de prioridad.
+
+    Entran la ciudad base, PICO_PLACA_CIUDADES, las ciudades con reglas, los destinos de las visitas con vehículo de las
+    próximas 3 semanas y TODOS los municipios con sedes activas (Meta y demás departamentos). Cada una se revisa:
+      - nunca revisada: ya (primero los destinos de visitas próximas);
+      - con pico y placa: cada 7 días, o a diario si su regla venció y no hay otra para los próximos 14 días;
+      - sin pico y placa: cada 30 días, o cada 7 si tiene una visita con vehículo en las próximas 3 semanas.
+    ``maximo`` (PICO_PLACA_MAX_DIARIO, por defecto 8) limita las consultas por día; ``todas`` ignora los plazos.
+    """
     hoy = hoy or timezone.localdate()
-    vistas = {normal(ciudad_base()): ciudad_base()}
-    extra = [c for c in os.environ.get("PICO_PLACA_CIUDADES", "").split(",") if c.strip()]
-    for c in extra + list(PicoPlaca.objects.filter(aprobada=True).values_list("ciudad", flat=True)):
-        vistas.setdefault(normal(c), c.strip())
+    if maximo is None:
+        try:
+            maximo = max(1, int(os.environ.get("PICO_PLACA_MAX_DIARIO", "") or 8))
+        except ValueError:
+            maximo = 8
+    sedes = _sedes_por_ciudad()
+    candidatas = {}  # clave → [municipio, departamento, prioridad, visita_proxima]
+
+    def agregar(nombre, prioridad, proxima=False):
+        clave = normal(nombre)
+        if not clave:
+            return
+        municipio, depto = sedes.get(clave, (re.split(r",| - |\(", nombre)[0].strip(), ""))
+        actual = candidatas.get(clave)
+        if actual is None:
+            candidatas[clave] = [municipio, depto, prioridad, proxima]
+        else:
+            actual[2], actual[3] = min(actual[2], prioridad), actual[3] or proxima
+
     for a in (Actividad.objects.filter(vehiculo=True).filter(Actividad.q_entre(hoy, hoy + timedelta(days=21)))
               .select_related("ticket__sede")):
         destino = ciudad_destino(a.ticket if a.ticket_id else None, a.sede)
         if destino:
-            vistas.setdefault(normal(destino), destino)
-    return list(vistas.values())[:maximo]
+            agregar(destino, 0, proxima=True)
+    agregar(ciudad_base(), 1)
+    for c in os.environ.get("PICO_PLACA_CIUDADES", "").split(","):
+        agregar(c, 2)
+    for c in PicoPlaca.objects.filter(aprobada=True).values_list("ciudad", flat=True).distinct():
+        agregar(c, 2)
+    for clave, (municipio, _) in sedes.items():
+        agregar(municipio, 3)
+
+    revisiones = {r.clave: r for r in RevisionPicoPlaca.objects.filter(clave__in=list(candidatas))}
+    ahora = timezone.now()
+    pendientes = []
+    for clave, (municipio, depto, prioridad, proxima) in candidatas.items():
+        rev = revisiones.get(clave)
+        if not todas and rev is not None:
+            dias = (ahora - rev.revisada).total_seconds() / 86400
+            tiene_regla = any(normal(r.ciudad) == clave for r in PicoPlaca.objects.filter(aprobada=True))
+            if tiene_regla or rev.hay_medida:
+                falta = not any(reglas_de(municipio, hoy + timedelta(days=i)) for i in range(14))
+                plazo = 0.8 if falta else 6.8
+            else:
+                plazo = 6.8 if proxima else 29.8
+            if dias < plazo:
+                continue
+        pendientes.append((prioridad, rev.revisada if rev else None, municipio, depto))
+    pendientes.sort(key=lambda p: (p[0], p[1] is not None, p[1] or ahora))
+    return [(m, d) for _, _, m, d in pendientes[:maximo]]
 
 
 def falta_regla_base(hoy=None, dias=14):

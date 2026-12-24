@@ -937,3 +937,22 @@ class PicoPlaca(models.Model):
 
     def rige(self, dia):
         return self.desde <= dia and (self.hasta is None or dia <= self.hasta)
+
+
+class RevisionPicoPlaca(models.Model):
+    """Última vez que la IA revisó el pico y placa de un municipio (para no repetir consultas sin necesidad)."""
+
+    clave = models.CharField(max_length=100, unique=True)  # nombre normalizado: «yopal», «bogota»
+    ciudad = models.CharField(max_length=100)
+    departamento = models.CharField(max_length=100, blank=True)
+    revisada = models.DateTimeField()
+    hay_medida = models.BooleanField(null=True)
+    resultado = models.CharField(max_length=300, blank=True)
+
+    class Meta:
+        verbose_name = "revisión de pico y placa"
+        verbose_name_plural = "revisiones de pico y placa"
+        ordering = ["ciudad"]
+
+    def __str__(self):
+        return f"{self.ciudad}: {self.resultado}"

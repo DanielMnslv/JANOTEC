@@ -60,6 +60,9 @@ class ActividadForm(BootstrapMixin, forms.ModelForm):
         destino = picoplaca.ciudad_destino(ticket, datos.get("sede") or "")
         salida = datos.get("vehiculo_hora_salida")
         bloqueos, avisos = picoplaca.revisar(placa, fecha, hasta, salida, inicio, fin, destino)
+        if not destino and ticket is not None:
+            avisos = avisos + [f"La sede {datos.get('sede') or ''} no tiene municipio registrado: se revisó como si la "
+                               f"visita fuera en {picoplaca.ciudad_base()}. Complete el municipio en la ficha de la sede."]
         self.avisos_pico_placa = avisos
         if bloqueos:
             otras = picoplaca.sugerencias(placa, fecha, hasta, salida, inicio, fin, destino, self.instance.pk)

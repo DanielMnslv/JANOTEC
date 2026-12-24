@@ -52,7 +52,7 @@ class ReglaTests(TestCase):
         # Sale a las 10 de Villavicencio hacia Yopal (sin regla allá): no hay bloqueo aunque la visita sea en la franja
         b, avisos = picoplaca.revisar("JSN758", date(2026, 12, 15), None, time(10, 0), time(14, 0), time(16, 0), "Yopal")
         self.assertEqual(b, [])
-        self.assertTrue(avisos and "regresar" in avisos[0])
+        self.assertTrue(any("regresar" in a for a in avisos))
         b, _ = picoplaca.revisar("JSN758", date(2026, 12, 15), None, time(6, 0), time(9, 0), time(16, 0), "Yopal")
         self.assertEqual(b, [])
         b, _ = picoplaca.revisar("JSN758", date(2026, 12, 15), None, time(7, 0), time(9, 0), time(16, 0), "Yopal")
@@ -97,3 +97,30 @@ class IATests(TestCase):
         p.save()
         self.assertEqual(len(picoplaca.revisar("JSP949", date(2027, 2, 2), None, time(7, 0), time(8, 0), time(9, 0))[0]), 0)
         self.assertEqual(len(picoplaca.revisar("JSP949", date(2027, 2, 5), None, time(7, 0), time(8, 0), time(9, 0))[0]), 1)
+
+
+class CiudadesTests(TestCase):
+    def test_todos_los_municipios_de_sedes_con_plazos(self):
+        from django.utils import timezone
+
+        from cronograma.models import RevisionPicoPlaca
+
+        e = Empresa.objects.create(razon_social="Gases del Cusiana", nit="900")
+        Sede.objects.create(empresa=e, nombre="EDS María Paz", ciudad="Yopal", departamento="Casanare")
+        Sede.objects.create(empresa=e, nombre="Aguazul", ciudad="Aguazul, Casanare", departamento="Casanare")
+        Sede.objects.create(empresa=e, nombre="Cabuyaro", ciudad="Cabuyaro", departamento="Meta")
+        hoy = date(2026, 12, 24)
+        lista = picoplaca.ciudades_a_revisar(hoy)
+        self.assertEqual(lista[0], ("Villavicencio", ""))
+        self.assertIn(("Yopal", "Casanare"), lista)
+        self.assertIn(("Aguazul", "Casanare"), lista)
+        # Revisado hace 3 días sin medida: no se repite (cada 30 días)
+        RevisionPicoPlaca.objects.create(clave="cabuyaro", ciudad="Cabuyaro", revisada=timezone.now() - timezone.timedelta(days=3),
+                                         hay_medida=False)
+        self.assertNotIn(("Cabuyaro", "Meta"), picoplaca.ciudades_a_revisar(hoy))
+        self.assertIn(("Cabuyaro", "Meta"), picoplaca.ciudades_a_revisar(hoy, todas=True))
+        self.assertEqual(len(picoplaca.ciudades_a_revisar(hoy, maximo=2)), 2)
+
+    def test_aviso_si_el_destino_no_se_ha_revisado(self):
+        _, avisos = picoplaca.revisar("JSN758", date(2026, 12, 28), None, time(6, 0), time(9, 0), time(12, 0), "Acacías")
+        self.assertTrue(any("Acacías todavía no se ha revisado" in a for a in avisos))
