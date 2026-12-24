@@ -806,6 +806,7 @@ def acta_detalle(request, numero):
         "form_evidencias": EvidenciasActaForm() if _puede_subir_evidencias(request.user, acta) else None,
         "material_activos": MovimientoActivo.objects.filter(acta=acta).select_related("activo"),
         "material_insumos": MovimientoInsumo.objects.filter(acta=acta).select_related("insumo"),
+        "reservados": acta.reservados.all() if request.user.es_personal else [],
     })
 
 
@@ -1429,9 +1430,13 @@ def archivo_acta(request, tipo, pk):
                                 filename=f"Acta_{acta.numero}.pdf")
         except FileNotFoundError:
             raise Http404("El archivo ya no está disponible.")
-    modelo = {"foto": FotoEquipo, "firma": FirmaActa, "evidencia": EvidenciaActa}.get(tipo)
+    from .models import DatoReservado
+
+    modelo = {"foto": FotoEquipo, "firma": FirmaActa, "evidencia": EvidenciaActa, "reservado": DatoReservado}.get(tipo)
     if modelo is None:
         raise Http404
+    if tipo == "reservado" and not getattr(request.user, "es_personal", False):
+        raise Http404  # credenciales e IP: solo personal de JANOTEC
     objeto = get_object_or_404(modelo, pk=pk)
     acta = objeto.equipo.acta if tipo == "foto" else objeto.acta
     get_object_or_404(actas_visibles(request.user), pk=acta.pk)

@@ -27,7 +27,8 @@ NO_APLICA = {"no aplica", "n/a", "na", "no", "-", "—"}
 
 _CLAVE = re.compile(r"\b(contrase(?:ñ|n)as?|claves?|password|pass|usuario|user|pin)\b((?:\s*[:=]?\s*\S+){1,3})", re.I)
 _IP = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
-_SENSIBLE = re.compile(r"contrase|clave|password|credencial|\bips?\b|direcci(?:o|ó)n(?:es)? ip", re.I)
+# «cámara IP» no es sensible; «contraseñas y IP», «direcciones IP» sí (y cualquier texto que sin_credenciales cambie)
+_SENSIBLE = re.compile(r"contrase|password|credencial|direcci(?:o|ó)n(?:es)? ip|\bips\b|\by ip\b", re.I)
 
 
 def sin_credenciales(texto):
@@ -251,16 +252,27 @@ def _clase(observaciones):
 def crear(ticket, archivo, usuario):
     """Crea (o completa, si ya estaba importada sin ticket) el acta de SafetyTrack y la liga al ticket.
     Devuelve (acta, avisos). Lanza ActaIlegible o ValueError con el motivo si no se puede."""
-    from .models import ActaSoporte, EquipoActa, EvidenciaActa, FirmaActa, FotoEquipo, Seguimiento
+    from .models import ActaSoporte, DatoReservado, EquipoActa, EvidenciaActa, FirmaActa, FotoEquipo, Seguimiento
 
     datos = leer(archivo)
-    for campo in ("diagnostico", "observaciones", "actividad", "sistema"):
+    # 24/12/2026: lo original (con contraseñas e IP) se guarda completo como dato reservado, solo para el personal
+    # de JANOTEC; los campos del acta, que ven el cliente, el PDF del acta y el informe, quedan con «[reservada]».
+    reservados_texto = []
+    for campo, titulo in (("diagnostico", "Diagnóstico"), ("observaciones", "Observaciones del resultado")):
+        tapado = sin_credenciales(datos[campo])
+        if tapado != datos[campo]:
+            reservados_texto.append((titulo, datos[campo]))
+        datos[campo] = tapado
+    for campo in ("actividad", "sistema"):
         datos[campo] = sin_credenciales(datos[campo])
     avisos_credenciales = False
     for e in datos["equipos"]:
-        e["sensible"] = bool(_SENSIBLE.search(f"{e['equipo']} {e['serial']} {e['observaciones']}"))
+        original = {c: e[c] for c in ("equipo", "marca", "serial", "cantidad", "observaciones")}
         for campo in ("equipo", "serial", "observaciones", "marca"):
             e[campo] = sin_credenciales(e[campo])
+        e["sensible"] = (bool(_SENSIBLE.search(f"{original['equipo']} {original['serial']} {original['observaciones']}"))
+                         or any(original[c] != e[c] for c in ("equipo", "serial", "observaciones", "marca")))
+        e["original"] = original
         avisos_credenciales |= e["sensible"]
     existente = ActaSoporte.objects.filter(numero=datos["numero"]).select_related("ticket").first()
     if existente and existente.ticket_id and existente.ticket_id != ticket.pk:
@@ -298,6 +310,9 @@ def crear(ticket, archivo, usuario):
         acta.equipos.all().delete()
         acta.firmas.all().delete()
         acta.evidencias.all().delete()
+        acta.reservados.all().delete()
+        for titulo, texto in reservados_texto:
+            DatoReservado.objects.create(acta=acta, titulo=titulo, texto=texto)
         n_fotos = 0
         for i, e in enumerate(datos["equipos"]):
             equipo = EquipoActa.objects.create(
@@ -305,7 +320,18 @@ def crear(ticket, archivo, usuario):
                 marca=e["marca"][:100], serial=e["serial"][:100], cantidad=e["cantidad"][:20], observaciones=e["observaciones"])
             fotos_eq = datos["fotos_equipos"][i] if i < len(datos["fotos_equipos"]) else []
             if e.get("sensible"):
-                fotos_eq = []  # pantallas con contraseñas e IP: quedan solo en el PDF original
+                o = e["original"]
+                DatoReservado.objects.create(
+                    acta=acta, equipo=equipo, titulo=o["equipo"][:200] or "Equipo",
+                    texto="\n".join(x for x in (f"Marca: {o['marca']}" if o["marca"] else "",
+                                                 f"Serial: {o['serial']}" if o["serial"] else "",
+                                                 f"Cantidad: {o['cantidad']}" if o["cantidad"] else "",
+                                                 o["observaciones"]) if x))
+                for j, (nombre, contenido) in enumerate(fotos_eq, 1):
+                    DatoReservado.objects.create(acta=acta, equipo=equipo, titulo=f"{o['equipo'][:60]} · foto {j}",
+                                                 nombre_original=f"{o['equipo'][:60]} {j}"[:255],
+                                                 archivo=ContentFile(contenido, name=f"st{acta.numero}_r{i + 1}_{j}.jpg"))
+                fotos_eq = []  # pantallas con contraseñas e IP: solo como datos reservados (personal JANOTEC)
             for j, (nombre, contenido) in enumerate(fotos_eq, 1):
                 FotoEquipo.objects.create(equipo=equipo, nombre_original=f"{e['equipo'][:60]} {j}"[:255],
                                           archivo=ContentFile(contenido, name=f"st{acta.numero}_e{i + 1}_{j}.jpg"))
@@ -341,8 +367,9 @@ def crear(ticket, archivo, usuario):
                      + (" " + " ".join(avisos) if avisos else "")))
         ticket.save(update_fields=["actualizado"])
     if avisos_credenciales:
-        avisos.append("El acta traía contraseñas o IP de los equipos: en la plataforma quedaron como «[reservada]» y las fotos "
-                      "de esas pantallas no se pasaron (siguen solo en el PDF original).")
+        avisos.append("El acta trae contraseñas o IP de los equipos: quedaron completas, con sus fotos, en «Credenciales y "
+                      "datos de red» del acta (solo las ve el personal de JANOTEC). El cliente y el informe las ven como "
+                      "«[reservada]».")
     if not tecnico:
         avisos.append(f"No se encontró en la plataforma al técnico «{acta.tecnico_texto}»: quedó escrito tal cual.")
     return acta, avisos

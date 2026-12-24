@@ -68,3 +68,34 @@ class CredencialesTests(BaseTickets):
         self.assertEqual(sin_credenciales("Dispositivo IP 192.168.1.21 Contraseña Janotec2006 visual"),
                          "Dispositivo IP [reservada] Contraseña [reservada] visual")
         self.assertEqual(sin_credenciales("Se realizó la limpieza de la cámara."), "Se realizó la limpieza de la cámara.")
+
+
+class ReservadosTests(BaseTickets):
+    """24/12/2026: las contraseñas e IP quedan completas para el personal de JANOTEC; el cliente ve «[reservada]»."""
+
+    def test_acta_real_con_credenciales(self):
+        import os
+
+        ruta = "/mnt/user-data/uploads/f8346bd7-ACTA_SOPORTE_V1-43115_1.pdf"
+        if not os.path.exists(ruta):
+            self.skipTest("sin el PDF de ejemplo")
+        from .acta_safetytrack import crear
+        from .models import DatoReservado
+
+        ticket = self.crear_ticket(sede=self.sede_a, estado=Ticket.Estado.EN_CRONOGRAMA, asignado_a=self.agente)
+        with open(ruta, "rb") as f:
+            acta, avisos = crear(ticket, SimpleUploadedFile("a.pdf", f.read()), self.supervisor)
+        self.assertTrue(any("Credenciales y datos de red" in a for a in avisos))
+        fotos = DatoReservado.objects.filter(acta=acta).exclude(archivo="")
+        self.assertTrue(fotos.exists())
+        self.assertFalse(acta.equipos.first().fotos.exists())
+        url = reverse("acta_detalle", args=[acta.numero])
+        self.client.force_login(self.supervisor)
+        self.assertContains(self.client.get(url), "Credenciales y datos de red")
+        foto = reverse("archivo_acta", args=["reservado", fotos.first().pk])
+        self.assertEqual(self.client.get(foto).status_code, 200)
+        self.client.force_login(self.cli_a)
+        r = self.client.get(url)
+        if r.status_code == 200:
+            self.assertNotContains(r, "Credenciales y datos de red")
+        self.assertEqual(self.client.get(foto).status_code, 404)

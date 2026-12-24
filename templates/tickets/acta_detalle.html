@@ -42,6 +42,23 @@
     {% include "tickets/_tabla_equipos_acta.html" with lista=acta.equipos_requeridos titulo="Materiales y equipos requeridos" icono="bi-cart-plus" %}
     {% include "tickets/_tabla_equipos_acta.html" with lista=acta.equipos_existentes titulo="Equipos que ya estaban instalados en la sede" icono="bi-hdd-stack" %}
     {% include "inventario/_acta_detalle_materiales.html" %}
+    {% if reservados %}
+    <div class="card mb-4 border-warning" id="reservados">
+      <div class="card-header" style="background:#fff8e6"><i class="bi bi-shield-lock"></i> Credenciales y datos de red <span class="badge text-bg-warning ms-1">Solo personal JANOTEC</span></div>
+      <div class="card-body">
+        <p class="small text-muted-jn">El cliente, el PDF del acta y el informe ven estos datos como «[reservada]» y sin estas fotos. No los copie en correos ni chats.</p>
+        {% regroup reservados by equipo_id as grupos %}
+        {% for g in grupos %}
+          {% for r in g.list %}
+            {% if r.texto %}<div class="mb-2"><div class="fw-semibold small">{{ r.titulo }}</div><div class="small" style="white-space:pre-line">{{ r.texto }}</div></div>{% endif %}
+          {% endfor %}
+          <div class="d-flex flex-wrap gap-2 fotos-equipo mb-3">
+          {% for r in g.list %}{% if r.archivo %}{% url 'archivo_acta' 'reservado' r.pk as url_r %}<a href="{{ url_r }}" target="_blank" rel="noopener"><img src="{{ url_r }}" alt="{{ r.titulo }}" loading="lazy"></a>{% endif %}{% endfor %}
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
     {% if evidencias or form_evidencias %}
     <div class="card mb-4" id="evidencias">
       <div class="card-header"><i class="bi bi-camera"></i> Evidencias del trabajo</div>

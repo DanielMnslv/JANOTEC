@@ -948,6 +948,27 @@ class FotoEquipo(models.Model):
         verbose_name_plural = "fotos del equipo"
 
 
+
+class DatoReservado(models.Model):
+    """24/12/2026: credenciales, IP y fotos de pantallas de configuración de un acta. Solo las ve el personal de
+    JANOTEC (en el detalle del acta); el cliente, el PDF del acta y el informe ven «[reservada]» y no estas fotos."""
+
+    acta = models.ForeignKey("ActaSoporte", on_delete=models.CASCADE, related_name="reservados")
+    equipo = models.ForeignKey(EquipoActa, on_delete=models.CASCADE, null=True, blank=True, related_name="reservados")
+    titulo = models.CharField(max_length=200, blank=True)
+    texto = models.TextField(blank=True)
+    archivo = models.FileField(upload_to=ruta_acta, blank=True)
+    nombre_original = models.CharField(max_length=255, blank=True)
+    creado = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "dato reservado del acta"
+        verbose_name_plural = "datos reservados de actas"
+        ordering = ["id"]
+
+    def __str__(self):
+        return f"Acta {self.acta.numero} · {self.titulo}"
+
 class MaterialPropuestaActa(models.Model):
     """En el acta de instalación: cada material o equipo de la propuesta aprobada, con lo que el técnico realmente
     usó y lo que sobró. Lo que sobra queda en poder del técnico y bodega recibe el aviso para recibirle la devolución."""
