@@ -237,7 +237,13 @@ SISTEMA = (
     '"viernes": "...", "sabado": "...", "domingo": "...", "franjas": "HH:MM-HH:MM, HH:MM-HH:MM", '
     '"aplica_festivos": bool, "fuente": "url", "notas": "zonas, excepciones o rotaciones, en español, breve", '
     '"confianza": "alta" | "media" | "baja"}. '
-    "Si la rotación cambia por semestre o trimestre, entrega la que rige hoy o la próxima ya decretada, con sus fechas."
+    "Si la rotación cambia por semestre o trimestre, entrega la que rige hoy o la próxima ya decretada, con sus fechas. "
+    "OJO: algunas ciudades (como Bogotá) no rotan por día de la semana sino por FECHA PAR O IMPAR del mes: en ese caso "
+    'agrega "modo": "par_impar", "pares": dígitos que NO circulan en fechas pares, "impares": dígitos que NO circulan '
+    'en fechas impares, y deja vacíos lunes a domingo. Si rota por día de la semana usa "modo": "semana". Si hay fechas '
+    'puntuales en que se levanta la medida (p. ej. 31 de diciembre), ponlas en "dias_sin_medida" como AAAA-MM-DD '
+    "separadas por coma. Que una ciudad tenga una suspensión temporal no significa que no tenga medida: entrega la regla "
+    "y las fechas de la suspensión en dias_sin_medida o en notas."
 )
 
 
@@ -261,7 +267,9 @@ def _digitos(valor):
 
 def _igual(regla, datos):
     campos = ["lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "domingo"]
-    return (all(_digitos(getattr(regla, c)) == datos[c] for c in campos)
+    return (regla.modo == datos.get("modo", "semana") and _digitos(regla.pares) == datos.get("pares", "")
+            and _digitos(regla.impares) == datos.get("impares", "")
+            and all(_digitos(getattr(regla, c)) == datos[c] for c in campos)
             and regla.desde == datos["desde"] and regla.hasta == datos["hasta"]
             and regla.franjas.replace(" ", "") == datos["franjas"].replace(" ", ""))
 
@@ -285,6 +293,10 @@ def consultar_ia(ciudad, hoy=None, departamento=""):
     except ValueError:
         raise ia.IANoDisponible("La IA no devolvió la regla en el formato esperado.")
     datos = {c: _digitos(crudo.get(c)) for c in ["lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "domingo"]}
+    modo = "par_impar" if str(crudo.get("modo") or "") == "par_impar" else "semana"
+    datos.update(modo=modo, pares=_digitos(crudo.get("pares")), impares=_digitos(crudo.get("impares")),
+                 dias_sin_medida=",".join(f.strip() for f in str(crudo.get("dias_sin_medida") or "").split(",")
+                                          if _fecha(f.strip()))[:300])
     datos.update(hay_medida=bool(crudo.get("hay_medida")), decreto=str(crudo.get("decreto") or "")[:150],
                  desde=_fecha(crudo.get("desde")), hasta=_fecha(crudo.get("hasta")),
                  franjas=str(crudo.get("franjas") or "")[:100], aplica_festivos=bool(crudo.get("aplica_festivos")),
@@ -313,7 +325,7 @@ def revisar_con_ia(ciudades, hoy=None):
             ciudad=ciudad, departamento=depto, revisada=timezone.now(), hay_medida=d["hay_medida"],
             resultado=(f"{d['decreto'] or 'con medida'}" if d["hay_medida"] else "sin pico y placa")
                       + f" (confianza {d['confianza']})"))
-        if not d["hay_medida"] or not d["desde"] or not any(d[c] for c in PicoPlaca.DIAS):
+        if not d["hay_medida"] or not d["desde"] or not (any(d[c] for c in PicoPlaca.DIAS) or d["pares"] or d["impares"]):
             resultados.append((ciudad, f"la IA no encuentra pico y placa decretado (confianza {d['confianza']})", None))
             continue
         if d["hasta"] and d["hasta"] < hoy:
@@ -328,7 +340,8 @@ def revisar_con_ia(ciudades, hoy=None):
             d["notas"] = ("La IA no encontró el horario exacto: revíselo. " + d["notas"]).strip()
         propuesta = PicoPlaca.objects.create(
             ciudad=ciudad, decreto=d["decreto"], desde=d["desde"], hasta=d["hasta"],
-            **{c: d[c] for c in PicoPlaca.DIAS}, franjas=d["franjas"], aplica_festivos=d["aplica_festivos"],
+            **{c: d[c] for c in PicoPlaca.DIAS}, modo=d["modo"], pares=d["pares"], impares=d["impares"],
+            dias_sin_medida=d["dias_sin_medida"], franjas=d["franjas"], aplica_festivos=d["aplica_festivos"],
             fuente=d["fuente"], notas=f"[Confianza de la IA: {d['confianza']}] {d['notas']}".strip(),
             aprobada=False, propuesta_ia=True)
         resultados.append((ciudad, "NUEVA REGLA PROPUESTA: revisar y aprobar", propuesta))

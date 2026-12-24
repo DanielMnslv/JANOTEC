@@ -124,3 +124,17 @@ class CiudadesTests(TestCase):
     def test_aviso_si_el_destino_no_se_ha_revisado(self):
         _, avisos = picoplaca.revisar("JSN758", date(2026, 12, 28), None, time(6, 0), time(9, 0), time(12, 0), "Acacías")
         self.assertTrue(any("Acacías todavía no se ha revisado" in a for a in avisos))
+
+
+class ParImparTests(TestCase):
+    def test_bogota_par_impar(self):
+        PicoPlaca.objects.create(ciudad="Bogotá", desde=date(2026, 12, 1), modo="par_impar", pares="1,2,3,4,5",
+                                 impares="6,7,8,9,0", dias_sin_medida="2026-12-31", franjas="06:00-21:00")
+        # martes 15/12 (impar): no circulan 6-0 → JSN758 (8) restringido en Bogotá; JSP949 (9) también
+        b, _ = picoplaca.revisar("JSN758", date(2026, 12, 15), None, time(4, 0), time(10, 0), time(15, 0), "Bogotá D.C.")
+        self.assertTrue(b and "Bogotá" in b[0])
+        # miércoles 16/12 (par): no circulan 1-5 → libres los dos
+        self.assertEqual(picoplaca.revisar("JSN758", date(2026, 12, 16), None, time(4, 0), time(10, 0), time(15, 0), "Bogotá")[0], [])
+        # 31/12 (impar) se levanta; sábado 19 no aplica
+        self.assertEqual(picoplaca.revisar("JSN758", date(2026, 12, 31), None, time(4, 0), time(10, 0), time(15, 0), "Bogotá")[0], [])
+        self.assertEqual(picoplaca.revisar("JSN758", date(2026, 12, 19), None, time(4, 0), time(10, 0), time(15, 0), "Bogotá")[0], [])

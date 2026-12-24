@@ -887,6 +887,18 @@ class PicoPlaca(models.Model):
     viernes = models.CharField("viernes: dígitos", max_length=20, blank=True)
     sabado = models.CharField("sábado: dígitos", max_length=20, blank=True)
     domingo = models.CharField("domingo: dígitos", max_length=20, blank=True)
+    # 24/12/2026: Bogotá no rota por día de la semana sino por fecha par o impar
+    class Modo(models.TextChoices):
+        SEMANA = "semana", "Por día de la semana (lunes, martes…)"
+        PAR_IMPAR = "par_impar", "Por fecha par o impar (como Bogotá)"
+
+    modo = models.CharField("tipo de rotación", max_length=10, choices=Modo.choices, default=Modo.SEMANA)
+    pares = models.CharField("fechas pares: dígitos restringidos", max_length=20, blank=True,
+                             help_text="Solo para rotación par/impar. Bogotá: en fechas pares no circulan 1,2,3,4,5")
+    impares = models.CharField("fechas impares: dígitos restringidos", max_length=20, blank=True,
+                               help_text="Bogotá: en fechas impares no circulan 6,7,8,9,0")
+    dias_sin_medida = models.CharField("días sin medida", max_length=300, blank=True,
+                                       help_text="Fechas en que se levanta, AAAA-MM-DD separadas por coma (p. ej. 2026-12-31)")
     franjas = models.CharField("horario", max_length=100, default="06:30-09:30, 17:00-20:00",
                                help_text="Franjas separadas por coma, en formato 24 h: 06:30-09:30, 17:00-20:00")
     aplica_festivos = models.BooleanField("también aplica en festivos", default=False)
@@ -911,12 +923,21 @@ class PicoPlaca(models.Model):
         return f"{self.ciudad} · {self.desde:%d/%m/%Y} a {hasta}"
 
     def digitos(self, dia):
-        """Últimos dígitos restringidos ese día de la semana (conjunto de str)."""
-        texto = getattr(self, self.DIAS[dia.weekday()]) or ""
-        return {c for c in texto if c.isdigit()}
+        """Últimos dígitos restringidos ese día (conjunto de str)."""
+        if dia.isoformat() in {d.strip() for d in (self.dias_sin_medida or "").split(",")}:
+            return set()
+        if self.modo == self.Modo.PAR_IMPAR:
+            if dia.weekday() >= 5 and not (getattr(self, self.DIAS[dia.weekday()]) or "").strip():
+                return set()  # fin de semana sin medida (salvo que se marque el día)
+            texto = self.pares if dia.day % 2 == 0 else self.impares
+        else:
+            texto = getattr(self, self.DIAS[dia.weekday()]) or ""
+        return {c for c in texto or "" if c.isdigit()}
 
     def tabla(self):
         """[(día, dígitos)] para mostrar la rotación."""
+        if self.modo == self.Modo.PAR_IMPAR:
+            return [("Fechas pares (lun-vie)", self.pares), ("Fechas impares (lun-vie)", self.impares)]
         nombres = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"]
         return [(n, getattr(self, d)) for n, d in zip(nombres, self.DIAS) if getattr(self, d)]
 
