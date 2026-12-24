@@ -9,6 +9,7 @@
   <div class="d-flex flex-wrap gap-2">
     {% if editable %}
       <button type="button" class="btn btn-accent" id="btn-nueva"><i class="bi bi-plus-lg"></i> Agregar actividad interna</button>
+      <a class="btn btn-outline-primary" href="{% url 'cronograma:no_programada' %}" title="Visita hecha de paso que no estaba en el cronograma: se registra con su acta de SafetyTrack"><i class="bi bi-file-earmark-arrow-up"></i> Visita no programada</a>
     {% else %}
       <a class="btn btn-outline-primary" href="{% url 'cronograma:mis_documentos' %}"><i class="bi bi-person-vcard"></i> Mis documentos</a>
     {% endif %}
@@ -116,7 +117,7 @@
                 <div class="mt-1">
                   {% if a.trabajo_alturas %}<span class="badge text-bg-danger">Alturas</span>{% endif %}
                   {% if a.sst %}<span class="badge text-bg-warning">SST</span>{% endif %}
-                  {% if a.vehiculo and a.pico_placa %}<span class="badge text-bg-danger" title="{{ a.pico_placa|join:' ' }}"><i class="bi bi-sign-stop"></i> {{ a.vehiculo_placa }} con pico y placa</span>{% elif a.vehiculo %}<span class="badge text-bg-light border" title="{% if a.vehiculo_conductor %}Conduce {{ a.vehiculo_conductor.get_full_name }}{% endif %}{% if a.vehiculo_enviada %} · solicitud enviada{% endif %}"><i class="bi bi-car-front"></i> {{ a.vehiculo_placa|default:"Vehículo" }}</span>{% endif %}
+                  {% if a.no_programada %}<span class="badge text-bg-secondary" title="Se hizo de paso y se registró después con su acta"><i class="bi bi-signpost-split"></i> No programada</span> {% endif %}{% if a.vehiculo and a.pico_placa %}<span class="badge text-bg-danger" title="{{ a.pico_placa|join:' ' }}"><i class="bi bi-sign-stop"></i> {{ a.vehiculo_placa }} con pico y placa</span>{% elif a.vehiculo %}<span class="badge text-bg-light border" title="{% if a.vehiculo_conductor %}Conduce {{ a.vehiculo_conductor.get_full_name }}{% endif %}{% if a.vehiculo_enviada %} · solicitud enviada{% endif %}"><i class="bi bi-car-front"></i> {{ a.vehiculo_placa|default:"Vehículo" }}</span>{% endif %}
                   {% if a.viaticos %}<span class="badge text-bg-light border">Viáticos</span>{% endif %}
                 </div>
                 {% if a.en_rojo %}<div class="small text-danger fw-semibold mt-1"><i class="bi bi-exclamation-triangle"></i> {{ a.motivo_rojo }}</div>{% endif %}

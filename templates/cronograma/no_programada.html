@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block titulo %}Visita no programada{% endblock %}
+{% block contenido %}
+<h1 class="h3 page-title mb-1">Registrar una visita no programada</h1>
+<p class="text-muted-jn mb-3">Para las visitas que se hicieron de paso, por estar cerca de otra del cronograma, y solo tienen el acta de SafetyTrack. Con el PDF se crean de una vez el ticket, la actividad en el cronograma con su fecha real y el acta completa. No se envían correos al cliente ni a los técnicos.</p>
+<a class="btn btn-sm btn-light border mb-3" href="{% url 'cronograma:semana' %}"><i class="bi bi-chevron-left"></i> Volver al cronograma</a>
+
+{% if not p %}
+<div class="card" style="max-width:640px"><div class="card-body">
+  <form method="post" enctype="multipart/form-data">{% csrf_token %}
+    <label class="form-label fw-semibold" for="pdf">PDF del acta de SafetyTrack</label>
+    <input class="form-control mb-3" type="file" name="pdf" id="pdf" accept="application/pdf" required>
+    <button class="btn btn-accent"><i class="bi bi-search"></i> Leer el acta</button>
+  </form>
+</div></div>
+{% else %}
+{% with d=p.datos %}
+<div class="row g-4">
+  <div class="col-lg-5">
+    <div class="card"><div class="card-body small">
+      <h2 class="h6 fw-bold">Lo que dice el acta N.º {{ d.numero }}</h2>
+      <dl class="row mb-0">
+        <dt class="col-5">Fecha</dt><dd class="col-7">{{ d.fecha|date:"d/m/Y H:i" }}</dd>
+        <dt class="col-5">Cliente</dt><dd class="col-7">{{ d.cliente }}</dd>
+        <dt class="col-5">Sede</dt><dd class="col-7">{{ d.sede }}</dd>
+        <dt class="col-5">Ciudad</dt><dd class="col-7">{{ d.ciudad }}</dd>
+        <dt class="col-5">Actividad</dt><dd class="col-7">{{ d.actividad }} · {{ d.sistema }}</dd>
+        <dt class="col-5">Técnicos</dt><dd class="col-7">{{ d.firmantes_tecnicos|join:", "|default:d.tecnico }}</dd>
+        <dt class="col-5">Resultado</dt><dd class="col-7">{{ d.resultado|default:"—" }}</dd>
+        <dt class="col-5">Recibió</dt><dd class="col-7">{{ d.recibio }}{% if d.cargo_recibio %} ({{ d.cargo_recibio }}){% endif %}</dd>
+        <dt class="col-5">Equipos</dt><dd class="col-7">{{ d.equipos|length }}</dd>
+      </dl>
+      <div class="mt-2"><span class="fw-semibold">Diagnóstico:</span> {{ d.diagnostico }}</div>
+    </div></div>
+  </div>
+  <div class="col-lg-7">
+    <div class="card"><div class="card-body">
+      <h2 class="h6 fw-bold">Confirme cómo queda en la plataforma</h2>
+      {% if not p.empresa or not p.sede %}<div class="alert alert-warning small py-2">No se reconoció {% if not p.empresa %}el cliente «{{ d.cliente }}»{% else %}la sede «{{ d.sede }}»{% endif %}: elíjalo en la lista.</div>{% endif %}
+      <form method="post">{% csrf_token %}<input type="hidden" name="token" value="{{ token }}">
+        <div class="mb-2"><label class="form-label small fw-semibold mb-1">Cliente y sede</label>
+          <select class="form-select" name="sede" required><option value="">— Elija —</option>
+            {% for e in empresas %}<optgroup label="{{ e.razon_social }}">{% for s in e.sedes.all %}{% if s.activa %}<option value="{{ s.pk }}"{% if p.sede and s.pk == p.sede.pk %} selected{% endif %}>{{ e.razon_social }} · {{ s.nombre }}{% if s.ciudad %} ({{ s.ciudad }}){% endif %}</option>{% endif %}{% endfor %}</optgroup>{% endfor %}
+          </select></div>
+        <div class="mb-2"><label class="form-label small fw-semibold mb-1">Ticket</label>
+          <select class="form-select" name="ticket"><option value="">Crear un ticket nuevo</option>
+            {% for t in p.abiertos %}<option value="{{ t.pk }}">Usar {{ t.radicado }} · {{ t.sede|default:"sin sede" }} · {{ t.asunto|truncatechars:60 }} ({{ t.get_estado_display }})</option>{% endfor %}
+          </select>
+          <div class="form-text">Si el cliente ya había reportado esta falla, elija su ticket abierto.</div></div>
+        <div class="mb-2"><label class="form-label small fw-semibold mb-1">Asunto (solo si es ticket nuevo)</label><input class="form-control" name="asunto" value="{{ p.asunto }}" maxlength="200"></div>
+        <div class="row g-2 mb-2">
+          <div class="col-md-4"><label class="form-label small fw-semibold mb-1">Sistema</label><select class="form-select" name="categoria" required>{% for c in categorias %}<option value="{{ c.pk }}"{% if p.categoria and c.pk == p.categoria.pk %} selected{% endif %}>{{ c.nombre }}</option>{% endfor %}</select></div>
+          <div class="col-md-4"><label class="form-label small fw-semibold mb-1">Tipo de ticket</label><select class="form-select" name="tipo_ticket">{% for v, e in tipos_ticket %}<option value="{{ v }}"{% if v == p.tipo_ticket %} selected{% endif %}>{{ e }}</option>{% endfor %}</select></div>
+          <div class="col-md-4"><label class="form-label small fw-semibold mb-1">Tipo en el cronograma</label><select class="form-select" name="tipo_actividad">{% for v, e in tipos_actividad %}<option value="{{ v }}"{% if v == p.tipo_actividad %} selected{% endif %}>{{ e }}</option>{% endfor %}</select></div>
+        </div>
+        <div class="row g-2 mb-2">
+          <div class="col-md-4"><label class="form-label small fw-semibold mb-1">Fecha de la visita</label><input class="form-control" type="date" name="fecha" value="{{ p.fecha|date:'Y-m-d' }}" required></div>
+          <div class="col-md-4"><label class="form-label small fw-semibold mb-1">Inicio</label><input class="form-control" type="time" name="hora_inicio" value="{{ p.inicio|time:'H:i' }}" required></div>
+          <div class="col-md-4"><label class="form-label small fw-semibold mb-1">Fin</label><input class="form-control" type="time" name="hora_fin" value="{{ p.fin|time:'H:i' }}" required></div>
+        </div>
+        <div class="mb-3"><label class="form-label small fw-semibold mb-1">Técnicos que fueron</label>
+          <div class="d-flex flex-wrap gap-3">{% for u in tecnicos %}<div class="form-check"><input class="form-check-input" type="checkbox" name="encargados" value="{{ u.pk }}" id="tec{{ u.pk }}"{% if u in p.tecnicos %} checked{% endif %}><label class="form-check-label" for="tec{{ u.pk }}">{{ u.get_full_name|default:u.username }}</label></div>{% endfor %}</div></div>
+        <button class="btn btn-accent"><i class="bi bi-check2"></i> Registrar ticket, actividad y acta</button>
+      </form>
+    </div></div>
+  </div>
+</div>
+{% endwith %}
+{% endif %}
+{% endblock %}

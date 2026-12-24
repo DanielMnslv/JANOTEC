@@ -169,6 +169,9 @@ class Actividad(models.Model):
     sst_duracion = models.CharField("duración prevista", max_length=20, default="medio día",
                                     choices=[(x, x) for x in DURACIONES_SST])
     sst_enviada = models.DateTimeField("solicitud SST enviada", null=True, blank=True)
+    # 24/12/2026: visita hecha «de paso» (por cercanía con otra) que no estaba en el cronograma; se registra después
+    # desde su acta de SafetyTrack (cronograma/no_programada.py). No se pide autorización ni se avisa a nadie.
+    no_programada = models.BooleanField("visita no programada (registrada después)", default=False)
     vehiculo = models.BooleanField("requiere vehículo", default=False)
     # Solicitud del vehículo de JANOTEC (23/11/2026): antes era un correo manual a quien asigna los vehículos
     vehiculo_placa = models.CharField("vehículo", max_length=10, choices=VEHICULOS, blank=True)
@@ -301,7 +304,7 @@ class Actividad(models.Model):
     def en_rojo(self):
         """Como en la plataforma anterior: se resalta lo que necesita atención del coordinador."""
         return (bool(self.choque) or self.autorizacion == self.Autorizacion.RECHAZADA
-                or (not self.correos and not self.es_interna))
+                or (not self.correos and not self.es_interna and not self.no_programada))
 
     @property
     def motivo_rojo(self):

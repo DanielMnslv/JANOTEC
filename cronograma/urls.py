@@ -12,6 +12,7 @@ urlpatterns = [
     path("historial/", views.historial, name="historial"),
     path("directorio/", views.directorio, name="directorio"),
     path("pico-y-placa/", views.pico_placa, name="pico_placa"),
+    path("no-programada/", views.no_programada, name="no_programada"),
     path("pico-y-placa/ia/", views.pico_placa_ia, name="pico_placa_ia"),
     path("configuracion/", views.configuracion, name="configuracion"),
     path("pdf/", views.pdf, name="pdf"),

@@ -580,6 +580,104 @@ def configuracion(request):
     return render(request, "cronograma/configuracion.html", ctx)
 
 
+def _pdf_temporal(token=None, contenido=None):
+    """Guarda (o abre) el PDF subido entre la vista previa y la confirmación."""
+    import re
+    import uuid
+    from pathlib import Path
+
+    carpeta = Path(settings.MEDIA_ROOT) / "tmp_no_programada"
+    if contenido is not None:
+        carpeta.mkdir(parents=True, exist_ok=True)
+        token = uuid.uuid4().hex
+        (carpeta / f"{token}.pdf").write_bytes(contenido)
+        return token
+    if not token or not re.fullmatch(r"[0-9a-f]{32}", token):
+        return None
+    ruta = carpeta / f"{token}.pdf"
+    return ruta if ruta.exists() else None
+
+
+@login_required
+@supervisor_requerido
+def no_programada(request):
+    """Registrar una visita no programada desde su acta de SafetyTrack: ticket, actividad y acta de una vez."""
+    from io import BytesIO
+
+    from accounts.models import Empresa, Sede
+    from tickets.acta_safetytrack import ActaIlegible
+    from tickets.models import Categoria
+
+    from . import no_programada as np
+    from .forms import tecnicos_queryset
+
+    ctx = _contexto_semana(request)
+    ctx.update(pestana="cronograma")
+    if request.method == "POST" and request.FILES.get("pdf"):
+        archivo = request.FILES["pdf"]
+        contenido = archivo.read()
+        try:
+            p = np.propuesta(BytesIO(contenido))
+        except ActaIlegible as e:
+            messages.error(request, str(e))
+            return redirect("cronograma:no_programada")
+        if p["existente"] and p["existente"].ticket_id:
+            messages.warning(request, f"El acta N.º {p['datos']['numero']} ya está en {p['existente'].ticket.radicado}.")
+            return redirect(p["existente"].ticket.get_absolute_url())
+        ctx.update(p=p, token=_pdf_temporal(contenido=contenido), nombre_pdf=archivo.name,
+                   empresas=Empresa.objects.filter(activa=True).order_by("razon_social").prefetch_related("sedes"),
+                   categorias=Categoria.objects.filter(activa=True).order_by("orden", "nombre"),
+                   tecnicos=tecnicos_queryset(), tipos_ticket=Ticket.Tipo.choices,
+                   tipos_actividad=[t for t in Actividad.Tipo.choices if t[0] != Actividad.Tipo.INTERNA])
+        return render(request, "cronograma/no_programada.html", ctx)
+    if request.method == "POST":
+        ruta = _pdf_temporal(request.POST.get("token"))
+        if ruta is None:
+            messages.error(request, "Se perdió el PDF: súbalo de nuevo.")
+            return redirect("cronograma:no_programada")
+        try:
+            sede = Sede.objects.select_related("empresa").get(pk=request.POST.get("sede"))
+            categoria = Categoria.objects.get(pk=request.POST.get("categoria"))
+            fecha = date.fromisoformat(request.POST.get("fecha", ""))
+            from datetime import time as _t
+
+            inicio = _t.fromisoformat(request.POST.get("hora_inicio", ""))
+            fin = _t.fromisoformat(request.POST.get("hora_fin", ""))
+        except (Sede.DoesNotExist, Categoria.DoesNotExist, ValueError):
+            messages.error(request, "Revise cliente y sede, sistema, fecha y horas: falta alguno o no es válido.")
+            return redirect("cronograma:no_programada")
+        if fin <= inicio:
+            messages.error(request, "La hora de fin debe ser después del inicio.")
+            return redirect("cronograma:no_programada")
+        ticket = None
+        if request.POST.get("ticket"):
+            ticket = Ticket.objects.filter(pk=request.POST["ticket"], empresa=sede.empresa).first()
+            if ticket is None:
+                messages.error(request, "El ticket elegido no es de ese cliente.")
+                return redirect("cronograma:no_programada")
+        encargados = list(tecnicos_queryset().filter(pk__in=request.POST.getlist("encargados")))
+        with open(ruta, "rb") as f:
+            datos_pdf = BytesIO(f.read())
+        datos_pdf.name = "acta.pdf"
+        try:
+            t, actividad, acta, avisos = np.registrar(
+                datos_pdf, empresa=sede.empresa, sede=sede, categoria=categoria,
+                tipo_ticket=request.POST.get("tipo_ticket") or Ticket.Tipo.SOPORTE,
+                tipo_actividad=request.POST.get("tipo_actividad") or Actividad.Tipo.SOPORTE,
+                asunto=(request.POST.get("asunto") or "Visita no programada").strip(), fecha=fecha, inicio=inicio, fin=fin,
+                encargados=encargados, usuario=request.user, ticket=ticket)
+        except (ActaIlegible, ValueError) as e:
+            messages.error(request, str(e))
+            return redirect("cronograma:no_programada")
+        ruta.unlink(missing_ok=True)
+        messages.success(request, f"Listo: {t.radicado} con la visita del {fecha:%d/%m/%Y} en el cronograma y el acta "
+                                  f"N.º {acta.numero}. Ya puede generar el informe.")
+        for aviso in avisos:
+            messages.warning(request, aviso)
+        return redirect(t.get_absolute_url())
+    return render(request, "cronograma/no_programada.html", ctx)
+
+
 @login_required
 @supervisor_requerido
 def pico_placa(request):
