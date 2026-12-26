@@ -44,6 +44,15 @@ class Resultado:
     reporte: object = None
 
 
+_CUATRO_BYTES = re.compile("[\U00010000-\U0010FFFF]")
+
+
+def sin_emojis(texto):
+    """26/12/2026: la base de datos del servidor (MySQL utf8) no guarda caracteres de 4 bytes (emojis 👤📞✅):
+    se quitan antes de guardar para que un correo con emojis no detenga la revisión del buzón."""
+    return _CUATRO_BYTES.sub("", texto) if isinstance(texto, str) else texto
+
+
 def huella(mensaje, crudo):
     base = (mensaje.get("message-id") or "").strip() or hashlib.sha256(crudo).hexdigest()
     return hashlib.sha256(base.encode("utf-8", "ignore")).hexdigest()
@@ -223,10 +232,10 @@ def procesar(crudo):
              CorreoCliente.Clase.SERVICIO)
     recibido = _fecha(mensaje)
     hilo = hilo_de(asunto, remitente)
-    datos = {"remitente": remitente, "remitente_nombre": (nombre or "").strip()[:200], "asunto": asunto,
-             "cuerpo": texto, "adjuntos": _adjuntos(mensaje), "telefono": telefono_en(texto)}
+    datos = {"remitente": remitente, "remitente_nombre": sin_emojis((nombre or "").strip())[:200], "asunto": sin_emojis(asunto),
+             "cuerpo": sin_emojis(texto), "adjuntos": [sin_emojis(a) for a in _adjuntos(mensaje)], "telefono": telefono_en(texto)}
     if nota:
-        datos["nota"] = nota
+        datos["nota"] = sin_emojis(nota)
     with transaction.atomic():
         correo = (CorreoCliente.objects.select_for_update()
                   .filter(hilo=hilo, recibido__gte=recibido - timedelta(days=DIAS_HILO)).order_by("-recibido").first())

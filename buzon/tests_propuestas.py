@@ -122,3 +122,9 @@ class CarpetaEnviadosTests(TestCase):
             self.assertEqual(imap.carpeta_enviados(Falsa([b'(\\HasNoChildren) "/" INBOX', b'(\\HasNoChildren) "/" Enviados'])), "Enviados")
         with mock.patch.dict("os.environ", {"BUZON_IMAP_CARPETA_ENVIADOS": "0"}):
             self.assertIsNone(imap.carpeta_enviados(Falsa([])))
+
+
+class EmojisTests(TestCase):
+    def test_correo_con_emojis_no_rompe(self):
+        from .procesar import sin_emojis
+        self.assertEqual(sin_emojis("👤 Juan Pérez 📞 310 listo"), " Juan Pérez  310 listo")

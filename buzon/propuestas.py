@@ -200,17 +200,21 @@ def registrar(mensaje, marca, carpeta="", remitente="", asunto="", cuerpo="", en
         empresa = empresa_probable(datos["nit"], destinatarios, datos["cliente"])
         ticket, motivo = ticket_probable(datos, empresa, asunto, cuerpo)
         existente = PropuestaVersion.objects.filter(codigo__iexact=datos["codigo"]).first() if datos["codigo"] else None
+        from .procesar import sin_emojis
+
+        asunto, cuerpo, nombre_limpio = sin_emojis(asunto), sin_emojis(cuerpo or ""), sin_emojis(nombre)
+        datos = {k: sin_emojis(v) for k, v in datos.items()}
         with transaction.atomic():
             pc = PropuestaCorreo(
                 huella=huella, carpeta=carpeta[:120], asunto=asunto[:300], remitente=remitente[:254],
                 destinatarios=", ".join(destinatarios)[:500], enviada=enviada or timezone.now(), cuerpo=(cuerpo or "")[:4000],
-                nombre_archivo=nombre[:200], codigo=datos["codigo"], valor=datos["valor"], cliente_texto=datos["cliente"],
+                nombre_archivo=nombre_limpio[:200], codigo=datos["codigo"], valor=datos["valor"], cliente_texto=datos["cliente"],
                 nit=datos["nit"], objeto=datos["objeto"], empresa=empresa or (ticket.empresa if ticket else None),
                 ticket=ticket, motivo=motivo[:200])
             if existente:  # ya estaba en la plataforma: se deja como hecha, sin duplicar la versión
                 pc.estado, pc.version, pc.ticket = PropuestaCorreo.Estado.ASIGNADA, existente, existente.ficha.ticket
                 pc.motivo = "ya estaba registrada en la plataforma"
-            pc.archivo.save(re.sub(r"[^\w.-]", "_", nombre)[:120] or "propuesta.pdf", ContentFile(contenido), save=False)
+            pc.archivo.save(re.sub(r"[^\w.-]", "_", nombre_limpio)[:120] or "propuesta.pdf", ContentFile(contenido), save=False)
             pc.save()
         creadas.append(pc)
     return creadas
