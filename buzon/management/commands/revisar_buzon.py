@@ -94,6 +94,11 @@ class Command(BaseCommand):
                 cuenta["propuesta enviada (carpeta de enviados)"] = propuestas
         resumen = ", ".join(f"{n} {k}" for k, n in sorted(cuenta.items())) or "nada nuevo"
         self.stdout.write(f"{'[simulación] ' if simular else ''}{len(mensajes)} correo(s) revisado(s): {resumen}.")
+        # 26/12/2026: los correos cuyo pedido ya tiene ticket salen solos de «por revisar»
+        from buzon.conciliar import conciliar
+        hechos = conciliar(simular=simular)
+        if hechos:
+            self.stdout.write(f"{len(hechos)} correo(s) ya tenían ticket y se marcaron como gestionados.")
 
     def _leer_enviados(self, conexion, dias_enviados):
         """(estado, uidvalidity, mensajes) de la carpeta de enviados, o None si no hay o falla (no detiene lo demás)."""
