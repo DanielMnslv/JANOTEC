@@ -29,7 +29,13 @@ def bandeja(request):
     return render(request, "buzon/bandeja.html", {
         "correos": correos[:200], "filtro": filtro, "filtros": FILTROS, "conteo": conteo,
         "estado_buzon": EstadoBuzon.objects.order_by("-revisado").first(), "configurado": imap.configurado(),
+        "propuestas_por_asignar": _propuestas_por_asignar(),
     })
+
+
+def _propuestas_por_asignar():
+    from .propuestas import por_asignar
+    return por_asignar()
 
 
 @login_required
@@ -139,3 +145,79 @@ def ticket_creado(c, ticket, usuario):
         ticket=ticket, autor=usuario, tipo=Seguimiento.Tipo.NOTA_INTERNA, interno=True,
         mensaje=f"Radicado desde el correo de {c.remitente_nombre or c.remitente} ({c.remitente}) del "
                 f"{c.recibido:%d/%m/%Y %H:%M}: «{c.asunto}».")
+
+
+# ── Propuestas enviadas por correo (26/12/2026) ────────────────────────────────────────────────────────────────────
+
+@login_required
+@correos_requerido
+def propuestas(request):
+    from .models import PropuestaCorreo as P
+
+    filtro = request.GET.get("estado") if request.GET.get("estado") in P.Estado.values + ["todas"] else P.Estado.NUEVA
+    lista = P.objects.select_related("empresa", "ticket", "version")
+    if filtro != "todas":
+        lista = lista.filter(estado=filtro)
+    lista = list(lista[:150])
+    for pc in lista:  # tickets para elegir: los abiertos del cliente
+        pc.opciones = (list(Ticket.objects.filter(empresa=pc.empresa).exclude(estado__in=Ticket.ESTADOS_FINALES)
+                            .select_related("sede").order_by("-creado")[:20]) if pc.empresa_id else [])
+        if pc.ticket and pc.ticket not in pc.opciones:
+            pc.opciones.insert(0, pc.ticket)
+    return render(request, "buzon/propuestas.html", {
+        "lista": lista, "filtro": filtro, "estados": P.Estado.choices,
+        "conteo": {e: P.objects.filter(estado=e).count() for e in P.Estado.values},
+    })
+
+
+@login_required
+@correos_requerido
+def propuesta_pdf(request, pk):
+    from django.http import FileResponse
+
+    from .models import PropuestaCorreo
+    pc = get_object_or_404(PropuestaCorreo, pk=pk)
+    return FileResponse(pc.archivo.open("rb"), content_type="application/pdf", filename=pc.nombre_archivo or "propuesta.pdf")
+
+
+@login_required
+@correos_requerido
+@require_POST
+def propuesta_gestionar(request, pk):
+    from django.utils import timezone
+
+    from . import propuestas as servicio
+    from .models import PropuestaCorreo as P
+
+    pc = get_object_or_404(P, pk=pk)
+    accion = request.POST.get("accion")
+    if accion == "asignar":
+        if pc.estado == P.Estado.ASIGNADA:
+            messages.info(request, "Esta propuesta ya estaba asignada.")
+            return redirect("buzon:propuestas")
+        valor = request.POST.get("ticket", "").strip()
+        ticket = (Ticket.objects.filter(pk=valor).first() if valor.isdigit() else
+                  Ticket.objects.filter(radicado__iexact=valor).first())
+        if ticket is None:
+            messages.error(request, "Elija el ticket o escriba su radicado (JNT-…).")
+            return redirect("buzon:propuestas")
+        if request.POST.get("codigo"):
+            pc.codigo = request.POST["codigo"].strip()[:40]
+        if request.POST.get("valor"):
+            from decimal import Decimal, InvalidOperation
+            try:
+                pc.valor = Decimal(request.POST["valor"].replace(".", "").replace(",", "").replace("$", "").strip())
+            except InvalidOperation:
+                pass
+        pc.save(update_fields=["codigo", "valor"])
+        version = servicio.asignar(pc, ticket, request.user)
+        messages.success(request, f"Propuesta {pc.codigo or pc.nombre_archivo} registrada en {ticket.radicado} como "
+                                  f"versión {version.numero}. No se le envió nada al cliente.")
+    elif accion == "descartar":
+        pc.estado, pc.gestionado_por, pc.gestionado = P.Estado.DESCARTADA, request.user, timezone.now()
+        pc.save(update_fields=["estado", "gestionado_por", "gestionado"])
+        messages.info(request, "Propuesta descartada.")
+    elif accion == "reabrir":
+        pc.estado = P.Estado.NUEVA
+        pc.save(update_fields=["estado"])
+    return redirect("buzon:propuestas")

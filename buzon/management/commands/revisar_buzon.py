@@ -16,7 +16,7 @@ from django.utils import timezone
 
 from buzon import imap
 from buzon.models import EstadoBuzon
-from buzon.procesar import procesar
+from buzon.procesar import procesar, procesar_enviado
 
 
 class Command(BaseCommand):
@@ -25,8 +25,10 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("--simular", action="store_true", help="No guarda nada; solo muestra qué haría.")
         parser.add_argument("--dias", type=int, default=3, help="Días hacia atrás en la primera revisión.")
+        parser.add_argument("--dias-enviados", type=int, default=30,
+                            help="Días hacia atrás la primera vez que se revisa la carpeta de enviados (propuestas).")
 
-    def handle(self, *args, simular=False, dias=3, **opciones):
+    def handle(self, *args, simular=False, dias=3, dias_enviados=30, **opciones):
         if not imap.configurado():
             self.stdout.write("El buzón no está configurado (BUZON_IMAP_HOST, BUZON_IMAP_USUARIO y BUZON_IMAP_CLAVE "
                               "en el .env). No se revisó nada.")
@@ -37,8 +39,10 @@ class Command(BaseCommand):
         except (imaplib.IMAP4.error, OSError, ssl.SSLError, socket.timeout) as e:
             self._error(estado, f"No se pudo entrar al buzón: {e}", simular)
             return
+        enviados = None
         try:
             validez, mensajes = imap.leer_nuevos(conexion, carpeta, estado.uidvalidity, estado.ultimo_uid, max(1, dias))
+            enviados = self._leer_enviados(conexion, dias_enviados)
         except (imaplib.IMAP4.error, OSError, ssl.SSLError, socket.timeout) as e:
             self._error(estado, f"No se pudo leer la carpeta {carpeta}: {e}", simular)
             return
@@ -70,8 +74,39 @@ class Command(BaseCommand):
             estado.uidvalidity = validez
             estado.revisado, estado.error = timezone.now(), ""
             estado.save(update_fields=["uidvalidity", "revisado", "error"])
+        if enviados:
+            estado_env, validez_env, mensajes_env = enviados
+            propuestas = 0
+            for uid, crudo in mensajes_env:
+                if simular:
+                    with transaction.atomic():
+                        r = procesar_enviado(crudo, estado_env.carpeta)
+                        transaction.set_rollback(True)
+                else:
+                    r = procesar_enviado(crudo, estado_env.carpeta)
+                    estado_env.uidvalidity, estado_env.ultimo_uid = validez_env, uid
+                    estado_env.save(update_fields=["uidvalidity", "ultimo_uid"])
+                propuestas += r.accion == "propuesta"
+            if not simular:
+                estado_env.uidvalidity, estado_env.revisado, estado_env.error = validez_env, timezone.now(), ""
+                estado_env.save(update_fields=["uidvalidity", "revisado", "error"])
+            if propuestas:
+                cuenta["propuesta enviada (carpeta de enviados)"] = propuestas
         resumen = ", ".join(f"{n} {k}" for k, n in sorted(cuenta.items())) or "nada nuevo"
         self.stdout.write(f"{'[simulación] ' if simular else ''}{len(mensajes)} correo(s) revisado(s): {resumen}.")
+
+    def _leer_enviados(self, conexion, dias_enviados):
+        """(estado, uidvalidity, mensajes) de la carpeta de enviados, o None si no hay o falla (no detiene lo demás)."""
+        try:
+            nombre = imap.carpeta_enviados(conexion)
+            if not nombre:
+                return None
+            estado, _ = EstadoBuzon.objects.get_or_create(carpeta=nombre)
+            validez, mensajes = imap.leer_nuevos(conexion, nombre, estado.uidvalidity, estado.ultimo_uid, max(1, dias_enviados))
+            return estado, validez, mensajes
+        except (imaplib.IMAP4.error, OSError, ssl.SSLError, socket.timeout) as e:
+            self.stderr.write(f"No se pudo leer la carpeta de enviados: {e}")
+            return None
 
     def _error(self, estado, texto, simular):
         if not simular:

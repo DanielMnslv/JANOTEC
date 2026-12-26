@@ -12,6 +12,7 @@
 <p class="small text-muted-jn"><i class="bi bi-arrow-repeat"></i> Última revisión del buzón: {{ estado_buzon.revisado|date:"d/m/Y H:i" }}.</p>
 {% endif %}
 
+{% with n=propuestas_por_asignar %}<a class="btn btn-sm btn-outline-primary mb-3" href="{% url 'buzon:propuestas' %}"><i class="bi bi-file-earmark-text"></i> Propuestas enviadas por correo{% if n %} <span class="badge text-bg-danger">{{ n }}</span>{% endif %}</a>{% endwith %}
 <ul class="nav nav-pills small mb-3">
   {% for clave, nombre in filtros %}
   <li class="nav-item"><a class="nav-link {% if filtro == clave %}active{% endif %}" href="?estado={{ clave }}">{{ nombre }}{% if clave != 'todos' %} <span class="badge {% if clave == 'nuevo' and conteo.nuevo %}text-bg-danger{% else %}text-bg-secondary{% endif %}">{% for e, n in conteo.items %}{% if e == clave %}{{ n }}{% endif %}{% endfor %}</span>{% endif %}</a></li>

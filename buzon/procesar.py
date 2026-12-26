@@ -158,6 +158,22 @@ def _reporte_de_central(mensaje, remitente):
     return None
 
 
+def procesar_enviado(crudo, carpeta="Enviados"):
+    """Un correo de la carpeta de enviados del buzón: solo interesan las propuestas que se le mandaron a un cliente."""
+    from . import propuestas
+
+    mensaje = message_from_bytes(crudo, policy=policy.default)
+    marca = huella(mensaje, crudo)
+    if MensajeLeido.objects.filter(huella=marca).exists():
+        return Resultado("repetido")
+    _, remitente = parseaddr(str(mensaje.get("from") or ""))
+    asunto = str(mensaje.get("subject") or "").strip()[:300]
+    creadas = propuestas.registrar(mensaje, marca, carpeta, remitente.strip().lower(), asunto, texto_del_mensaje(mensaje),
+                                   _fecha(mensaje))
+    MensajeLeido.objects.create(huella=marca, motivo="propuesta enviada" if creadas else "enviado sin propuesta")
+    return Resultado("propuesta" if creadas else "ignorado", "propuesta enviada" if creadas else "enviado sin propuesta")
+
+
 def procesar(crudo):
     """Revisa un correo (bytes tal como llega del buzón) y crea o actualiza su aviso. Nunca lo procesa dos veces."""
     mensaje = message_from_bytes(crudo, policy=policy.default)
@@ -189,6 +205,12 @@ def procesar(crudo):
         nota = ("Lo envía la central de monitoreo" + (f" · sede probable: {sedes[0].nombre} ({sedes[0].empresa})"
                                                        if sedes else " · no se reconoció la sede: elíjala al radicar"))[:300]
     elif clientes.es_interno(remitente):
+        # 26/12/2026: JANOTEC le mandó una propuesta a un cliente con copia al coordinador: se registra para el ticket
+        from . import propuestas
+
+        if propuestas.registrar(mensaje, marca, "INBOX", remitente, asunto, texto, _fecha(mensaje)):
+            MensajeLeido.objects.create(huella=marca, motivo="propuesta enviada")
+            return Resultado("propuesta", "propuesta enviada")
         return ignorar("de JANOTEC")
     else:
         empresas = clientes.empresas_del_remitente(remitente)

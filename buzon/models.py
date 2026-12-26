@@ -250,3 +250,55 @@ class NovedadMonitoreo(models.Model):
         if ticket is not None:
             self.ticket = ticket
         self.save()
+
+
+# ── Propuestas enviadas por correo (26/12/2026) ────────────────────────────────────────────────────────────────────
+# Muchas propuestas se mandan al cliente por correo (desde el buzón del coordinador o con copia a él) sin pasar por
+# la plataforma. revisar_buzon las detecta (PDF «PE-…», «propuesta», «cotización» enviado por JANOTEC a un cliente),
+# lee el código, el cliente y el valor, y propone el ticket. Con un clic quedan como versión de la propuesta del
+# ticket, con su PDF, sin volver a enviarle nada al cliente.
+
+
+def ruta_propuesta_correo(instancia, nombre):
+    return f"buzon/propuestas/{timezone.localdate():%Y/%m}/{nombre}"
+
+
+class PropuestaCorreo(models.Model):
+    class Estado(models.TextChoices):
+        NUEVA = "nueva", "Por asignar"
+        ASIGNADA = "asignada", "Asignada a un ticket"
+        DESCARTADA = "descartada", "Descartada"
+
+    huella = models.CharField(max_length=64, unique=True, help_text="Mensaje + nombre del PDF: no se repite.")
+    carpeta = models.CharField(max_length=120, blank=True)
+    asunto = models.CharField(max_length=300, blank=True)
+    remitente = models.EmailField(blank=True)
+    destinatarios = models.CharField(max_length=500, blank=True)
+    enviada = models.DateTimeField(default=timezone.now)
+    cuerpo = models.TextField(blank=True)
+    archivo = models.FileField(upload_to=ruta_propuesta_correo)
+    nombre_archivo = models.CharField(max_length=200, blank=True)
+    codigo = models.CharField("código de la propuesta", max_length=40, blank=True, db_index=True)
+    valor = models.DecimalField("valor (antes de IVA)", max_digits=14, decimal_places=0, null=True, blank=True)
+    cliente_texto = models.CharField("cliente (como dice el PDF)", max_length=200, blank=True)
+    nit = models.CharField(max_length=30, blank=True)
+    objeto = models.CharField(max_length=300, blank=True)
+    empresa = models.ForeignKey("accounts.Empresa", on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    ticket = models.ForeignKey("tickets.Ticket", on_delete=models.SET_NULL, null=True, blank=True, related_name="+",
+                               help_text="El ticket propuesto o, ya asignada, el elegido.")
+    motivo = models.CharField("por qué ese ticket", max_length=200, blank=True)
+    estado = models.CharField(max_length=12, choices=Estado.choices, default=Estado.NUEVA, db_index=True)
+    version = models.ForeignKey("comercial.PropuestaVersion", on_delete=models.SET_NULL, null=True, blank=True,
+                                related_name="+")
+    gestionado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                       related_name="+")
+    gestionado = models.DateTimeField(null=True, blank=True)
+    creado = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-enviada"]
+        verbose_name = "propuesta enviada por correo"
+        verbose_name_plural = "propuestas enviadas por correo"
+
+    def __str__(self):
+        return f"{self.codigo or self.nombre_archivo} · {self.cliente_texto or self.destinatarios}"

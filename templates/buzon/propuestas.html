@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% load humanize %}
+{% block titulo %}Propuestas enviadas por correo{% endblock %}
+{% block contenido %}
+<h1 class="h3 page-title mb-1">Propuestas enviadas por correo</h1>
+<p class="text-muted-jn mb-3">Las propuestas que JANOTEC le mandó a sus clientes por correo (desde «Enviados» del buzón del Coordinador TIC o con copia a él). La plataforma lee el PDF y propone el ticket; al asignarla queda como versión enviada de la propuesta del ticket, con su PDF. <b>No se le envía nada al cliente</b>: ya la recibió.</p>
+<a class="btn btn-sm btn-light border mb-3" href="{% url 'buzon:bandeja' %}"><i class="bi bi-chevron-left"></i> Correos de clientes</a>
+
+<ul class="nav nav-pills small mb-3">
+  {% for clave, nombre in estados %}<li class="nav-item"><a class="nav-link {% if filtro == clave %}active{% endif %}" href="?estado={{ clave }}">{{ nombre }} <span class="badge {% if clave == 'nueva' %}text-bg-danger{% else %}text-bg-secondary{% endif %}">{% for e, n in conteo.items %}{% if e == clave %}{{ n }}{% endif %}{% endfor %}</span></a></li>{% endfor %}
+  <li class="nav-item"><a class="nav-link {% if filtro == 'todas' %}active{% endif %}" href="?estado=todas">Todas</a></li>
+</ul>
+
+{% for pc in lista %}
+<div class="card mb-3"><div class="card-body">
+  <div class="d-flex flex-wrap align-items-start gap-2">
+    <div class="me-auto">
+      <div class="fw-semibold"><i class="bi bi-file-earmark-pdf text-danger"></i> <a href="{% url 'buzon:propuesta_pdf' pc.pk %}" target="_blank" rel="noopener">{{ pc.codigo|default:pc.nombre_archivo }}</a>
+        {% if pc.valor %} · <span class="text-success">${{ pc.valor|floatformat:0|intcomma }} antes de IVA</span>{% endif %}</div>
+      <div class="small text-muted-jn">Enviada el {{ pc.enviada|date:"d/m/Y H:i" }} por {{ pc.remitente }} a {{ pc.destinatarios|truncatechars:90 }}</div>
+      <div class="small">Asunto: {{ pc.asunto|default:"(sin asunto)" }}</div>
+      <div class="small">Cliente: <b>{{ pc.empresa|default:pc.cliente_texto|default:"no reconocido" }}</b>{% if pc.nit %} · NIT {{ pc.nit }}{% endif %}{% if pc.objeto %} · {{ pc.objeto|truncatechars:120 }}{% endif %}</div>
+    </div>
+    <span class="badge {% if pc.estado == 'nueva' %}text-bg-warning{% elif pc.estado == 'asignada' %}text-bg-success{% else %}text-bg-secondary{% endif %}">{{ pc.get_estado_display }}</span>
+  </div>
+  {% if pc.estado == 'nueva' %}
+  <form method="post" action="{% url 'buzon:propuesta_gestionar' pc.pk %}" class="row g-2 mt-2 align-items-end">{% csrf_token %}
+    <div class="col-md-5"><label class="form-label small mb-0">Ticket{% if pc.ticket %} <span class="text-muted-jn">(propuesto: {{ pc.motivo }})</span>{% endif %}</label>
+      <select class="form-select form-select-sm" name="ticket"><option value="">— Elija o escriba el radicado abajo —</option>
+        {% for t in pc.opciones %}<option value="{{ t.pk }}"{% if pc.ticket and t.pk == pc.ticket.pk %} selected{% endif %}>{{ t.radicado }} · {{ t.sede|default:"sin sede" }} · {{ t.asunto|truncatechars:60 }} ({{ t.get_estado_display }})</option>{% endfor %}
+      </select>
+      {% if not pc.opciones %}<input class="form-control form-control-sm mt-1" name="ticket" placeholder="JNT-2026-…">{% endif %}</div>
+    <div class="col-md-3"><label class="form-label small mb-0">Código</label><input class="form-control form-control-sm" name="codigo" value="{{ pc.codigo }}" placeholder="PE-2026-12-…"></div>
+    <div class="col-md-2"><label class="form-label small mb-0">Valor sin IVA</label><input class="form-control form-control-sm" name="valor" value="{{ pc.valor|default_if_none:'' }}"></div>
+    <div class="col-md-2 d-flex gap-1">
+      <button class="btn btn-sm btn-success" name="accion" value="asignar"><i class="bi bi-check2"></i> Asignar</button>
+      <button class="btn btn-sm btn-outline-secondary" name="accion" value="descartar" title="No es una propuesta o no va en la plataforma">Descartar</button>
+    </div>
+  </form>
+  {% elif pc.estado == 'asignada' and pc.ticket %}
+  <div class="small mt-2"><i class="bi bi-check2-circle text-success"></i> En <a href="{{ pc.ticket.get_absolute_url }}">{{ pc.ticket.radicado }}</a>{% if pc.version %} como versión {{ pc.version.numero }}{% endif %}{% if pc.motivo %} · {{ pc.motivo }}{% endif %}</div>
+  {% elif pc.estado == 'descartada' %}
+  <form method="post" action="{% url 'buzon:propuesta_gestionar' pc.pk %}" class="mt-2">{% csrf_token %}<button class="btn btn-sm btn-link p-0" name="accion" value="reabrir">Volver a «Por asignar»</button></form>
+  {% endif %}
+</div></div>
+{% empty %}
+<div class="card"><div class="card-body text-center text-muted-jn py-4">{% if filtro == 'nueva' %}No hay propuestas por asignar.{% else %}Nada en esta lista.{% endif %}</div></div>
+{% endfor %}
+{% endblock %}

@@ -149,3 +149,32 @@ def leer_nuevos(conexion, carpeta, uidvalidity, ultimo_uid, dias):
 
 def _entre_comillas(carpeta):
     return carpeta if re.fullmatch(r"[A-Za-z0-9._/-]+", carpeta) else '"' + carpeta.replace('"', '\\"') + '"'
+
+
+def carpeta_enviados(conexion):
+    """La carpeta de enviados del buzón (26/12/2026), para encontrar las propuestas que se mandaron desde él.
+
+    BUZON_IMAP_CARPETA_ENVIADOS en el .env la fija («0» la apaga). Si no está, se busca la marcada \\Sent por el
+    servidor o una con nombre conocido (Sent, Enviados, INBOX.Sent…)."""
+    elegida = os.environ.get("BUZON_IMAP_CARPETA_ENVIADOS", "").strip()
+    if elegida:
+        return None if elegida in ("0", "no") else elegida
+    try:
+        tipo, lineas = conexion.list()
+    except Exception:  # noqa: BLE001
+        return None
+    nombres = []
+    for crudo in lineas or []:
+        linea = crudo.decode(errors="ignore") if isinstance(crudo, bytes) else str(crudo)
+        m = re.match(r'\((?P<marcas>[^)]*)\)\s+(?:"[^"]*"|NIL)\s+(?P<nombre>.+)$', linea)
+        if not m:
+            continue
+        nombre = m.group("nombre").strip().strip('"')
+        if "\\Sent" in m.group("marcas"):
+            return nombre
+        nombres.append(nombre)
+    for conocido in ("INBOX.Sent", "Sent", "Enviados", "INBOX.Enviados", "Sent Items", "Elementos enviados", "INBOX.Sent Items"):
+        for n in nombres:
+            if n.lower() == conocido.lower():
+                return n
+    return None
