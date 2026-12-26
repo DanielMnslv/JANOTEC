@@ -128,3 +128,14 @@ class EmojisTests(TestCase):
     def test_correo_con_emojis_no_rompe(self):
         from .procesar import sin_emojis
         self.assertEqual(sin_emojis("👤 Juan Pérez 📞 310 listo"), " Juan Pérez  310 listo")
+
+
+class SinNitTests(PropuestasCorreoTests):
+    def test_cliente_sin_nit_y_correo_raro_no_detienen(self):
+        from unittest import mock
+        Empresa.objects.filter(pk=self.inparme.pk).update(nit=None) if Empresa._meta.get_field("nit").null else None
+        Empresa.objects.create(razon_social="Otra S.A.S", nit="")
+        self.assertEqual(p.procesar_enviado(correo_propuesta()).accion, "propuesta")
+        with mock.patch("buzon.propuestas.registrar", side_effect=ValueError("PDF raro")):
+            r = p.procesar_enviado(correo_propuesta(asunto="Raro"))
+        self.assertEqual(r.motivo, "error al leer la propuesta")

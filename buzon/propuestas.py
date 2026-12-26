@@ -127,8 +127,8 @@ def empresa_probable(nit, destinatarios, cliente_texto):
 
     digitos = re.sub(r"\D", "", nit or "")[:9]
     if len(digitos) >= 8:
-        for e in Empresa.objects.filter(activa=True).exclude(nit=""):
-            if re.sub(r"\D", "", e.nit)[:9] == digitos:
+        for e in Empresa.objects.filter(activa=True, nit__isnull=False).exclude(nit=""):
+            if re.sub(r"\D", "", e.nit or "")[:9] == digitos:
                 return e
     for d in destinatarios:
         if clientes.es_interno(d):
@@ -140,7 +140,7 @@ def empresa_probable(nit, destinatarios, cliente_texto):
     if buscadas:
         mejor, puntos = None, 0
         for e in Empresa.objects.filter(activa=True):
-            p = len(buscadas & _palabras(e.razon_social))
+            p = len(buscadas & _palabras(e.razon_social or ""))
             if p > puntos:
                 mejor, puntos = e, p
         return mejor
@@ -177,7 +177,7 @@ def ticket_probable(datos, empresa, asunto, cuerpo):
     def puntaje(t):
         espera = 2 if getattr(t, "ficha", None) and t.ficha.etapa in (F.Etapa.ELABORANDO, F.Etapa.AJUSTES) else (
             1 if getattr(t, "ficha", None) else 0)
-        parecido = len(objeto & _palabras(f"{t.asunto} {t.sede or ''} {t.descripcion[:300]}"))
+        parecido = len(objeto & _palabras(f"{t.asunto or ''} {t.sede or ''} {(t.descripcion or '')[:300]}"))
         return (parecido + espera, t.creado)
 
     mejor = max(candidatos, key=puntaje)

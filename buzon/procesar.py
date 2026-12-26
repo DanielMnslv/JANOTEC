@@ -6,6 +6,7 @@ cliente conocido. Lo demás se junta por conversación: las respuestas a un mism
 si el aviso ya estaba gestionado vuelve a «Por revisar» para que no se pierda el mensaje nuevo.
 """
 import hashlib
+import logging
 import html
 import re
 from dataclasses import dataclass
@@ -20,6 +21,8 @@ from tickets.models import Ticket
 
 from . import clientes
 from .models import CorreoCliente, MensajeLeido
+
+log = logging.getLogger(__name__)
 
 MAX_CUERPO = 6000
 DIAS_HILO = 60  # un mismo asunto de hace más de dos meses es otra conversación
@@ -177,8 +180,13 @@ def procesar_enviado(crudo, carpeta="Enviados"):
         return Resultado("repetido")
     _, remitente = parseaddr(str(mensaje.get("from") or ""))
     asunto = str(mensaje.get("subject") or "").strip()[:300]
-    creadas = propuestas.registrar(mensaje, marca, carpeta, remitente.strip().lower(), asunto, texto_del_mensaje(mensaje),
-                                   _fecha(mensaje))
+    try:
+        creadas = propuestas.registrar(mensaje, marca, carpeta, remitente.strip().lower(), sin_emojis(asunto),
+                                       texto_del_mensaje(mensaje), _fecha(mensaje))
+    except Exception:  # noqa: BLE001 — un correo raro no detiene la revisión: se anota y se sigue
+        log.exception("Buzón: no se pudo revisar la propuesta del correo enviado «%s»", asunto)
+        MensajeLeido.objects.create(huella=marca, motivo="error al leer la propuesta")
+        return Resultado("ignorado", "error al leer la propuesta")
     MensajeLeido.objects.create(huella=marca, motivo="propuesta enviada" if creadas else "enviado sin propuesta")
     return Resultado("propuesta" if creadas else "ignorado", "propuesta enviada" if creadas else "enviado sin propuesta")
 
@@ -217,7 +225,12 @@ def procesar(crudo):
         # 26/12/2026: JANOTEC le mandó una propuesta a un cliente con copia al coordinador: se registra para el ticket
         from . import propuestas
 
-        if propuestas.registrar(mensaje, marca, "INBOX", remitente, asunto, texto, _fecha(mensaje)):
+        try:
+            hay = propuestas.registrar(mensaje, marca, "INBOX", remitente, asunto, texto, _fecha(mensaje))
+        except Exception:  # noqa: BLE001
+            log.exception("Buzón: no se pudo revisar la propuesta del correo «%s»", asunto)
+            hay = []
+        if hay:
             MensajeLeido.objects.create(huella=marca, motivo="propuesta enviada")
             return Resultado("propuesta", "propuesta enviada")
         return ignorar("de JANOTEC")
