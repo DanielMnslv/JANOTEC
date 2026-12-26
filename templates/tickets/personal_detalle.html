@@ -71,7 +71,7 @@
       <ul class="list-group list-group-flush">
         {% for a in actas_ticket %}
           <div class="list-group-item small d-flex justify-content-between align-items-center gap-2">
-            <a class="text-decoration-none" href="{{ a.get_absolute_url }}"><span class="radicado">{{ a.numero }}</span> · {{ a.fecha|date:"d/m/Y h:i a" }} · {{ a.tecnico_texto }} {% include "tickets/_resultado.html" %}{% if a.origen == 'safetytrack' %} <span class="badge text-bg-light border">Histórica · vinculada</span>{% endif %}</a>
+            <a class="text-decoration-none" href="{{ a.get_absolute_url }}"><span class="radicado">{{ a.numero }}</span> · {{ a.fecha|date:"d/m/Y h:i a" }} · {{ a.tecnico_texto }} {% include "tickets/_resultado.html" %}{% if a.origen == 'safetytrack' %} <span class="badge text-bg-light border">Histórica · vinculada</span>{% endif %}{% if a.revision.estado == 'pendiente' %} <span class="badge text-bg-warning" title="Revisión automática: hay correcciones o contradicciones por revisar antes del informe"><i class="bi bi-spellcheck"></i> Por revisar{% if a.revision.alertas %} ({{ a.revision.alertas|length }}){% endif %}</span>{% endif %}</a>
             {% if a.origen == 'safetytrack' and user.es_supervisor %}<form method="post" action="{% url 'desvincular_acta' ticket.radicado a.numero %}" onsubmit="return confirm('¿Desvincular el acta {{ a.numero }} de este ticket? El acta no se borra.')">{% csrf_token %}<button class="btn btn-sm btn-outline-secondary py-0" title="Desvincular"><i class="bi bi-link-45deg"></i> Desvincular</button></form>{% endif %}
           </div>
         {% endfor %}

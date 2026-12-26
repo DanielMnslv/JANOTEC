@@ -765,6 +765,9 @@ class ActaSoporte(models.Model):
     latitud = models.DecimalField(max_digits=10, decimal_places=7, null=True, blank=True)
     longitud = models.DecimalField(max_digits=10, decimal_places=7, null=True, blank=True)
     enlace_imagenes = models.URLField("enlace a imágenes", max_length=300, blank=True)
+    # 26/12/2026: revisión automática del acta importada (tickets/revision_acta.py): texto original del técnico,
+    # correcciones de redacción y ortografía, y contradicciones que coordinación debe revisar
+    revision = models.JSONField("revisión del acta", default=dict, blank=True)
     pdf_original = models.FileField("acta original (PDF firmado)", upload_to="actas/originales/", blank=True,
                                     help_text="El PDF del acta en papel o de SafetyTrack, cargado desde la carpeta de clientes.")
     ticket = models.ForeignKey(

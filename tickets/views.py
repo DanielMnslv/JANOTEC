@@ -807,7 +807,58 @@ def acta_detalle(request, numero):
         "material_activos": MovimientoActivo.objects.filter(acta=acta).select_related("activo"),
         "material_insumos": MovimientoInsumo.objects.filter(acta=acta).select_related("insumo"),
         "reservados": acta.reservados.all() if request.user.es_personal else [],
+        "revision": _revision_para_ver(acta) if request.user.es_personal else None,
     })
+
+
+def _revision_para_ver(acta):
+    """La revisión automática del acta con cada alerta junto a su equipo (para corregirlo ahí mismo)."""
+    r = acta.revision or {}
+    if not r:
+        return None
+    equipos = list(acta.equipos.order_by("id"))
+    alertas = []
+    for a in r.get("alertas", []):
+        i = a.get("equipo")
+        alertas.append({"texto": a.get("texto", ""), "equipo": equipos[i - 1] if isinstance(i, int) and 0 < i <= len(equipos) else None})
+    return {**r, "alertas_ver": alertas}
+
+
+@login_required
+@require_POST
+def acta_revision(request, numero):
+    """Acciones de la revisión del acta: corregir un equipo, marcar revisada, volver al texto del técnico, revisar de nuevo."""
+    from . import revision_acta
+
+    if not request.user.es_personal:
+        raise PermissionDenied
+    acta = get_object_or_404(actas_visibles(request.user), numero=numero)
+    accion = request.POST.get("accion")
+    if accion == "equipo":
+        equipo = get_object_or_404(acta.equipos, pk=request.POST.get("equipo"))
+        equipo.equipo = (request.POST.get("nombre") or equipo.equipo).strip()[:200]
+        equipo.cantidad = (request.POST.get("cantidad") or "").strip()[:20]
+        equipo.observaciones = (request.POST.get("observaciones") or "").strip()
+        equipo.save(update_fields=["equipo", "cantidad", "observaciones"])
+        r = acta.revision or {}
+        r["alertas"] = [a for a in r.get("alertas", []) if a.get("equipo") != list(acta.equipos.order_by("id")).index(equipo) + 1]
+        if not r["alertas"]:
+            r["estado"] = "revisada"
+        acta.revision = r
+        acta.save(update_fields=["revision"])
+        messages.success(request, f"Equipo «{equipo.equipo}» corregido.")
+    elif accion == "revisada":
+        acta.revision = {**(acta.revision or {}), "estado": "revisada", "revisada_por": request.user.pk,
+                         "revisada_en": timezone.now().isoformat()}
+        acta.save(update_fields=["revision"])
+        messages.success(request, f"Revisión del acta N.º {acta.numero} marcada como hecha.")
+    elif accion == "restaurar":
+        revision_acta.restaurar(acta)
+        messages.info(request, "Se volvió al texto que escribió el técnico.")
+    elif accion == "de_nuevo":
+        r = revision_acta.revisar(acta, request.user)
+        messages.info(request, f"Acta revisada de nuevo: {len(r['cambios'])} corrección(es) y {len(r['alertas'])} punto(s) por revisar.")
+    return redirect(f"{acta.get_absolute_url()}#revision")
 
 
 @login_required
@@ -1997,6 +2048,13 @@ def informe_borrador(request, radicado):
         if accion in ("generar", "redactar") and tipo == InformeBorrador.Tipo.ENTREGA and not inf.es_instalacion(ticket):
             messages.error(request, "El informe de entrega del proyecto es solo para las instalaciones.")
             return redirect(ticket)
+        if accion in ("generar", "redactar"):
+            from .revision_acta import pendientes
+
+            por_revisar = [f"N.º {a.numero} ({pendientes(a)})" for a in ticket.actas.all() if pendientes(a)]
+            if por_revisar:
+                messages.warning(request, "Ojo: hay actas con puntos sin revisar (cantidades o datos que no cuadran): "
+                                          + ", ".join(por_revisar) + ". Revíselos en cada acta y vuelva a redactar.")
         if accion == "generar" and borrador is None:
             borrador = inf.generar(ticket, request.user, tipo=tipo)
             Seguimiento.objects.create(ticket=ticket, autor=request.user, tipo=Seguimiento.Tipo.NOTA_INTERNA, interno=True,

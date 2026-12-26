@@ -42,6 +42,45 @@
     {% include "tickets/_tabla_equipos_acta.html" with lista=acta.equipos_requeridos titulo="Materiales y equipos requeridos" icono="bi-cart-plus" %}
     {% include "tickets/_tabla_equipos_acta.html" with lista=acta.equipos_existentes titulo="Equipos que ya estaban instalados en la sede" icono="bi-hdd-stack" %}
     {% include "inventario/_acta_detalle_materiales.html" %}
+    {% if revision %}
+    <div class="card mb-4 {% if revision.estado == 'pendiente' %}border-warning{% else %}border-success{% endif %}" id="revision">
+      <div class="card-header d-flex align-items-center" style="background:{% if revision.estado == 'pendiente' %}#fff8e6{% else %}#eef8ee{% endif %}">
+        <span><i class="bi bi-spellcheck"></i> Revisión del acta</span>
+        {% if revision.estado == 'pendiente' %}<span class="badge text-bg-warning ms-2">Por revisar</span>{% else %}<span class="badge text-bg-success ms-2">Revisada</span>{% endif %}
+        <span class="small text-muted-jn ms-auto">{% if revision.por == 'ia' %}Redacción corregida con IA{% else %}Solo reglas (sin IA){% endif %}</span>
+      </div>
+      <div class="card-body">
+        {% if revision.alertas_ver %}
+          <h3 class="h6 fw-bold">Puntos por revisar</h3>
+          {% for a in revision.alertas_ver %}
+            <div class="border rounded p-2 mb-2" style="background:#fffdf5">
+              <div class="small"><i class="bi bi-exclamation-triangle text-warning"></i> {{ a.texto }}</div>
+              {% if a.equipo %}
+              <form method="post" action="{% url 'acta_revision' acta.numero %}" class="row g-2 mt-1 align-items-end">{% csrf_token %}
+                <input type="hidden" name="accion" value="equipo"><input type="hidden" name="equipo" value="{{ a.equipo.pk }}">
+                <div class="col-md-4"><label class="form-label small mb-0">Equipo o material</label><input class="form-control form-control-sm" name="nombre" value="{{ a.equipo.equipo }}"></div>
+                <div class="col-md-2"><label class="form-label small mb-0">Cantidad</label><input class="form-control form-control-sm" name="cantidad" value="{{ a.equipo.cantidad }}"></div>
+                <div class="col-md-6"><label class="form-label small mb-0">Observación</label><input class="form-control form-control-sm" name="observaciones" value="{{ a.equipo.observaciones }}"></div>
+                <div class="col-12"><button class="btn btn-sm btn-outline-primary"><i class="bi bi-check2"></i> Guardar corrección</button></div>
+              </form>
+              {% endif %}
+            </div>
+          {% endfor %}
+        {% elif revision.estado == 'pendiente' %}<p class="small mb-2">No se encontraron contradicciones.</p>{% endif %}
+        {% if revision.cambios %}
+          <details class="mt-2"{% if not revision.alertas_ver %} open{% endif %}><summary class="small fw-semibold">Correcciones de redacción y ortografía ({{ revision.cambios|length }})</summary>
+            <table class="table table-sm small mt-2 mb-0"><thead><tr><th></th><th>Como lo escribió el técnico</th><th>Corregido</th></tr></thead><tbody>
+            {% for c in revision.cambios %}<tr><td class="text-nowrap fw-semibold">{{ c.etiqueta }}</td><td class="text-muted-jn">{{ c.antes }}</td><td>{{ c.despues }}</td></tr>{% endfor %}
+            </tbody></table></details>
+        {% endif %}
+        <form method="post" action="{% url 'acta_revision' acta.numero %}" class="d-flex flex-wrap gap-2 mt-3">{% csrf_token %}
+          {% if revision.estado == 'pendiente' %}<button class="btn btn-sm btn-success" name="accion" value="revisada"><i class="bi bi-check2-all"></i> Marcar como revisada</button>{% endif %}
+          <button class="btn btn-sm btn-outline-secondary" name="accion" value="de_nuevo"><i class="bi bi-arrow-repeat"></i> Revisar de nuevo</button>
+          {% if revision.cambios %}<button class="btn btn-sm btn-outline-danger" name="accion" value="restaurar" onclick="return confirm('¿Volver al texto que escribió el técnico? Se quitan las correcciones.')"><i class="bi bi-arrow-counterclockwise"></i> Volver al texto del técnico</button>{% endif %}
+        </form>
+      </div>
+    </div>
+    {% endif %}
     {% if reservados %}
     <div class="card mb-4 border-warning" id="reservados">
       <div class="card-header" style="background:#fff8e6"><i class="bi bi-shield-lock"></i> Credenciales y datos de red <span class="badge text-bg-warning ms-1">Solo personal JANOTEC</span></div>

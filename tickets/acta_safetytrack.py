@@ -6,6 +6,7 @@ técnico, quien recibió y las fotos. Aquí se lee el PDF y se arma el acta con 
 al ticket, con el PDF como acta original y las fotos como evidencias; así no hay que transcribir nada.
 """
 import hashlib
+import logging
 import re
 import unicodedata
 from datetime import datetime
@@ -13,6 +14,8 @@ from datetime import datetime
 from django.core.files.base import ContentFile
 from django.db import transaction
 from django.utils import timezone
+
+log = logging.getLogger(__name__)
 
 ETIQUETAS = [
     "Ciudad", "Cliente", "Sede", "Actividad realizada", "Mantenimiento del sistema de:", "Diagnóstico",
@@ -25,30 +28,69 @@ RESULTADOS = {"solucionado parcialmente": "parcial", "solucionado": "solucionado
 NO_APLICA = {"no aplica", "n/a", "na", "no", "-", "—"}
 
 
-_CLAVE = re.compile(r"\b(contrase(?:ñ|n)as?|claves?|password|pass|usuario|user|pin)\b((?:\s*[:=]?\s*\S+){1,3})", re.I)
+_IP_TOKEN = re.compile(r"(?:\d{1,3}\.){2,3}\d{1,3}")  # también las mal escritas: «192.168.061»
 _IP = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 # «cámara IP» no es sensible; «contraseñas y IP», «direcciones IP» sí (y cualquier texto que sin_credenciales cambie)
 _SENSIBLE = re.compile(r"contrase|password|credencial|direcci(?:o|ó)n(?:es)? ip|\bips\b|\by ip\b", re.I)
+_PALABRA_CLAVE = re.compile(r"(?:contrase(?:ñ|n)as?|claves?|password|passw|pass|pin|c(?:o|ó)digo)", re.I)
+_RELLENO = {"de", "del", "la", "el", "los", "las", "y", "e", "es", "para", "del", "nvr", "dvr", "nrv", "xvr", "cámaras",
+            "camaras", "cámara", "camara", "verificación", "verificacion", "acceso", "hik-connet", "hik-connect",
+            "hikconnect", "hikconnet", "app", "grabador", "equipo", "equipos", "registro", "dispositivo", "dispositivos"}
+
+
+def _parece_clave(palabra, tras_clave=True):
+    """«Jano2023», «Inparme2023», «Abc#12»: letras con números o símbolos; tras «contraseña» también un PIN."""
+    tiene_letra = any(c.isalpha() for c in palabra)
+    tiene_numero = any(c.isdigit() for c in palabra)
+    simbolo = any(c in "@#$%&*!?+_" for c in palabra)
+    if len(palabra) < 4:
+        return False
+    if tiene_letra and (tiene_numero or simbolo):
+        return True
+    return tras_clave and tiene_numero and palabra.isdigit()
 
 
 def sin_credenciales(texto):
-    """Las contraseñas, usuarios e IP de los equipos no se guardan ni se publican (van a informes del cliente):
-    «Contraseña NVR Jano2023» → «Contraseña NVR [reservada]»; «IP 192.168.1.21» → «IP [reservada]»."""
+    """Las contraseñas, usuarios e IP de los equipos no van al cliente ni al informe:
+    «Contraseña NVR Jano2023» → «Contraseña NVR [reservada]»; «IP 192.168.1.21» → «IP [reservada]»;
+    «Usuario: admin CONTRASEÑA NVR: Janotec3258» → «Usuario: [reservada] CONTRASEÑA NVR: [reservada]»;
+    «192.168.0.63 Inparme2023.» → «[reservada] [reservada].» (la clave que va pegada a una IP)."""
     if not texto:
         return texto
-    def tapar(m):
-        # después de «contraseña» se tapa la palabra que parece clave (con números o símbolos); «NVR», «del DVR» quedan
-        partes = re.split(r"(\s+)", m.group(2))
-        for i, p in enumerate(partes):
-            limpio = p.strip().strip(".,;:=")
-            if limpio and (re.search(r"\d|[^\w]", limpio) or (limpio != limpio.upper() and limpio != limpio.lower()
-                                                                and len(limpio) > 4)):
+    partes = re.split(r"(\s+)", texto)
+    quedan, modo, tras_ip = 0, "", False
+    for i, p in enumerate(partes):
+        if not p or p.isspace():
+            continue
+        limpio = p.strip(".,;:=()[]\"'")
+        bajo = limpio.lower()
+        if limpio and _IP_TOKEN.fullmatch(limpio):
+            partes[i] = p.replace(limpio, "[reservada]")
+            tras_ip = True
+            continue
+        if bajo and _PALABRA_CLAVE.fullmatch(bajo):
+            quedan, modo, tras_ip = 4, "clave", False
+            continue
+        if bajo in ("usuario", "usuarios", "user"):
+            quedan, modo, tras_ip = 3, "usuario", False
+            continue
+        if tras_ip and limpio and _parece_clave(limpio, tras_clave=False):
+            partes[i] = p.replace(limpio, "[reservada]")
+            tras_ip = False
+            continue
+        tras_ip = False
+        if quedan:
+            quedan -= 1
+            if not limpio or bajo in _RELLENO:
+                continue
+            if modo == "usuario" or _parece_clave(limpio):
                 partes[i] = p.replace(limpio, "[reservada]")
-                break
-        return m.group(1) + "".join(partes)
+                quedan = 0
+    return "".join(partes)
 
-    t = _CLAVE.sub(tapar, texto)
-    return _IP.sub("[reservada]", t)
+
+PUBLICO_SENSIBLE = ("Se registraron las credenciales de acceso y las direcciones IP de los equipos. Es información "
+                    "reservada: la conserva JANOTEC y se entrega al cliente solo por un canal seguro.")
 
 
 class ActaIlegible(Exception):
@@ -317,7 +359,8 @@ def crear(ticket, archivo, usuario):
         for i, e in enumerate(datos["equipos"]):
             equipo = EquipoActa.objects.create(
                 acta=acta, clase=_clase(f"{e['equipo']} {e['observaciones']}"), equipo=e["equipo"][:150],
-                marca=e["marca"][:100], serial=e["serial"][:100], cantidad=e["cantidad"][:20], observaciones=e["observaciones"])
+                marca=e["marca"][:100], serial=e["serial"][:100], cantidad=e["cantidad"][:20],
+                observaciones=PUBLICO_SENSIBLE if e.get("sensible") else e["observaciones"])
             fotos_eq = datos["fotos_equipos"][i] if i < len(datos["fotos_equipos"]) else []
             if e.get("sensible"):
                 o = e["original"]
@@ -372,4 +415,15 @@ def crear(ticket, archivo, usuario):
                       "«[reservada]».")
     if not tecnico:
         avisos.append(f"No se encontró en la plataforma al técnico «{acta.tecnico_texto}»: quedó escrito tal cual.")
+    # 26/12/2026: revisión de redacción, ortografía y contradicciones (no detiene la importación si falla)
+    try:
+        from .revision_acta import revisar
+
+        acta.revision = {}  # recargada desde el PDF: los equipos son nuevos, la revisión empieza de cero
+        r = revisar(acta, usuario)
+        if r.get("cambios") or r.get("alertas"):
+            avisos.append(f"Revisión del acta: se corrigió la redacción de {len(r['cambios'])} campo(s) y hay "
+                          f"{len(r['alertas'])} punto(s) por revisar. Véalos en «Revisión del acta» antes del informe.")
+    except Exception:  # noqa: BLE001
+        log.exception("No se pudo revisar el acta %s", acta.numero)
     return acta, avisos

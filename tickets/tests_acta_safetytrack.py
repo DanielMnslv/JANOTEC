@@ -99,3 +99,88 @@ class ReservadosTests(BaseTickets):
         if r.status_code == 200:
             self.assertNotContains(r, "Credenciales y datos de red")
         self.assertEqual(self.client.get(foto).status_code, 404)
+
+
+class CredencialesSeguidasTests(BaseTickets):
+    """24/12/2026: «Usuario: admin CONTRASEÑA NRV: Janotec3258» y claves pegadas a una IP también se tapan."""
+
+    def test_usuario_y_contrasena_seguidos_y_claves_tras_ip(self):
+        from .acta_safetytrack import sin_credenciales
+        t = sin_credenciales("Usuario: admin CONTRASEÑA NRV : Janotec3258 Cámaras: código de verificación: Janotec3258 "
+                             "Contraseña cámaras: 192.168.0.63 Inparme2023. 192.168.061 Inparme2023.")
+        for secreto in ("admin", "Janotec3258", "Inparme2023", "192.168"):
+            self.assertNotIn(secreto, t)
+        self.assertEqual(sin_credenciales("Cámara bala serial GS9012603, se cambia la clave de acceso"),
+                         "Cámara bala serial GS9012603, se cambia la clave de acceso")
+
+
+class InformeVariasActasTests(BaseTickets):
+    def test_oraciones_y_sistemas(self):
+        from .informe import oraciones
+        o = oraciones("Se realiza limpieza general. Según directivos Se realiza instalación de 2 cámaras tipo bala IP en las "
+                      "áreas afectadas A petición del área de sistema se requiere un disco duro de 4 TB. De carácter urgente "
+                      "para realizar backups de grabador.")
+        self.assertEqual(o[1], "Según directivos, se realiza instalación de 2 cámaras tipo bala IP en las áreas afectadas")
+        self.assertTrue(o[2].startswith("A petición del área de sistema se requiere un disco duro de 4 TB de carácter urgente"))
+
+
+class RevisionActaTests(BaseTickets):
+    """26/12/2026: el acta importada se revisa: contradicciones (reglas) y redacción (IA, sin cambiar datos)."""
+
+    def _acta(self):
+        from django.utils import timezone
+
+        from .models import ActaSoporte, EquipoActa
+        ticket = self.crear_ticket(sede=self.sede_a, estado=Ticket.Estado.EN_CRONOGRAMA, asignado_a=self.agente)
+        acta = ActaSoporte.objects.create(numero=43000, ticket=ticket, empresa=ticket.empresa, fecha=timezone.now(),
+                                          resultado="solucionado", diagnostico="alarma con bajo nivel de bateria",
+                                          observaciones="Se realiza mantenimiento y cambio de pilas doble AA a sensores.")
+        EquipoActa.objects.create(acta=acta, clase=EquipoActa.Clase.UTILIZADO, equipo="Balun", cantidad="2",
+                                  observaciones="Se realiza reemplazo de 3 pares de balun y 3 adaptadores")
+        EquipoActa.objects.create(acta=acta, clase=EquipoActa.Clase.UTILIZADO, equipo="Pilas AAA", cantidad="3",
+                                  observaciones="Reemplazo de pilas sensor PIR zona 1")
+        EquipoActa.objects.create(acta=acta, clase=EquipoActa.Clase.UTILIZADO, equipo="Cambio de pilas AAA", cantidad="6",
+                                  observaciones="6 pilas AAA para sensor PIR comedor")
+        return acta
+
+    def test_reglas_encuentran_las_contradicciones(self):
+        from .revision_acta import alertas_reglas
+        textos = [a["texto"] for a in alertas_reglas(self._acta())]
+        self.assertTrue(any("Balun" in t and "3 pares de balun" in t for t in textos), textos)
+        self.assertTrue(any("pilas AAA" in t and "pilas AA" in t for t in textos), textos)
+        self.assertFalse(any("Cambio de pilas AAA" in t and "cantidad" in t for t in textos), textos)
+
+    def test_ia_corrige_sin_cambiar_numeros_y_se_puede_restaurar(self):
+        from unittest import mock
+
+        from . import revision_acta
+        acta = self._acta()
+        equipos = list(acta.equipos.order_by("id"))
+        datos = {"diagnostico": "Alarma con bajo nivel de batería.",
+                 "observaciones": "Se realiza mantenimiento y cambio de pilas doble AA en los sensores.",
+                 "equipos": [{"i": 1, "equipo": "Balun", "observaciones": "Se reemplazan 2 pares de balun"},  # cambia un número
+                             {"i": 2, "equipo": "Pilas AAA", "observaciones": "Reemplazo de pilas del sensor PIR, zona 1."}],
+                 "alertas": [{"equipo": None, "texto": "¿Las pilas son AA o AAA?"}]}
+        with mock.patch.object(revision_acta, "_pedir_ia", return_value=datos):
+            r = revision_acta.revisar(acta)
+        acta.refresh_from_db()
+        self.assertEqual(acta.diagnostico, "Alarma con bajo nivel de batería.")
+        equipos[0].refresh_from_db()
+        self.assertIn("3 pares", equipos[0].observaciones)  # la IA cambió el 3 por 2: se deja como lo escribió el técnico
+        equipos[1].refresh_from_db()
+        self.assertEqual(equipos[1].observaciones, "Reemplazo de pilas del sensor PIR, zona 1.")
+        self.assertEqual(r["estado"], "pendiente")
+        self.assertTrue(r["alertas"])
+        self.client.force_login(self.supervisor)
+        pagina = self.client.get(reverse("acta_detalle", args=[acta.numero]))
+        self.assertContains(pagina, "Revisión del acta")
+        self.assertContains(pagina, "Guardar corrección")
+        # corregir la cantidad del balun desde la revisión
+        self.client.post(reverse("acta_revision", args=[acta.numero]),
+                         {"accion": "equipo", "equipo": equipos[0].pk, "nombre": "Balun", "cantidad": "3",
+                          "observaciones": equipos[0].observaciones})
+        equipos[0].refresh_from_db()
+        self.assertEqual(equipos[0].cantidad, "3")
+        self.client.post(reverse("acta_revision", args=[acta.numero]), {"accion": "restaurar"})
+        acta.refresh_from_db()
+        self.assertEqual(acta.diagnostico, "alarma con bajo nivel de bateria")

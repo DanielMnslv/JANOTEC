@@ -23,6 +23,7 @@ from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Space
 
 from comercial.pdf import BORDE, E, E_ETIQUETA, E_SECCION, GRIS, OLIVA, TINTE_VERDE, VERDE, _esc, _p
 
+from .acta_safetytrack import sin_credenciales
 from .models import ActaSoporte, EquipoActa, InformeBorrador
 
 MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre",
@@ -51,7 +52,62 @@ def actas_del_ticket(ticket):
 
 _HECHO = __import__("re").compile(
     r"^(se (realiz|hizo|hace|efectu|dej|reemplaz|cambi|configur|instal|verific)|qued|el sistema qued)", __import__("re").I)
-_CORRECCIONES = ((r"(\d)\s*volteos\b", r"\1 voltios"), (r"\bvolteos\b", "voltios"), (r"\bhikconnet\b", "Hik-Connect"), (r"\breemplaza de\b", "reemplazo de"))
+_CORRECCIONES = ((r"(\d)\s*volteos\b", r"\1 voltios"), (r"\bvolteos\b", "voltios"), (r"\bhik-?conn?et\b", "Hik-Connect"),
+                 (r"\breemplaza de\b", "reemplazo de"), (r"\bse detecto\b", "se detectó"), (r"\s+,", ","), (r",(?=\S)", ", "), (r"\s{2,}", " "))
+# 24/12/2026: varias actas en un informe: cada equipo va con su sistema (la batería de la alarma aunque el acta diga CCTV)
+_EQ_ALARMA = __import__("re").compile(r"alarma|\bpir\b|sensor|\bpilas?\b|sirena|teclado|panel|mg ?5050|paradox|\bdsc\b|zona \d", __import__("re").I)
+_EQ_CCTV = __import__("re").compile(r"c[aá]mara|\bnvr\b|\bdvr\b|\bxvr\b|grabador|disco|balun|\bip\b|hik", __import__("re").I)
+_REQUIERE = __import__("re").compile(r"\b(se requiere|requieren?\b|se recomienda|recomend|se sugiere|es necesario|urgente|"
+                                     r"pendiente|cotiza)", __import__("re").I)
+_INICIOS = r"(?:Se |A petición|Según |Queda |Quedó |El sistema |Es necesario|Por solicitud|Además)"
+
+
+def sistema_de(acta, equipo):
+    """El sistema al que pertenece un equipo del acta: por lo que dice el equipo; si no, el sistema del acta."""
+    texto = f"{equipo.equipo} {equipo.observaciones}"
+    if _EQ_ALARMA.search(texto):
+        return "alarma"
+    if _EQ_CCTV.search(texto):
+        return "CCTV"
+    if acta.sistema:
+        return acta.get_sistema_display_corto() if acta.sistema in ("CCTV", "GPS") else acta.get_sistema_display_corto().lower()
+    return "seguridad electrónica"
+
+
+def equipos_por_sistema(actas, clases=None):
+    """{sistema: [(acta, equipo)]} en el orden en que aparecen los sistemas (las actas ya vienen por fecha)."""
+    grupos = {}
+    for a in actas:
+        for e in a.equipos.all():
+            if clases is None or e.clase in clases:
+                grupos.setdefault(sistema_de(a, e), []).append((a, e))
+    return grupos
+
+
+def oraciones(texto):
+    """Parte un párrafo del acta en oraciones (los técnicos escriben «…afectadas A petición del área…» sin punto).
+    Un trozo corto («Según directivos») se une al siguiente; uno que sigue la idea («De carácter urgente…»), al anterior."""
+    import re as _re
+    t = " ".join((texto or "").split())
+    if not t:
+        return []
+    piezas = [p.strip(" ,;") for p in _re.split(r"(?<=[.;])\s+|\s+(?=" + _INICIOS + ")", t) if p.strip(" ,;")]
+    unidas = []
+    pendiente = ""
+    for p in piezas:
+        if pendiente:
+            p = f"{pendiente}, {p[:1].lower()}{p[1:]}"
+            pendiente = ""
+        if len(p.split()) <= 2 and not p.endswith("."):
+            pendiente = p
+            continue
+        if unidas and (p[:1].islower() or _re.match(r"(De carácter|Para |Con |En las |En el )", p)):
+            unidas[-1] = unidas[-1].rstrip(".") + " " + p[:1].lower() + p[1:]
+        else:
+            unidas.append(p)
+    if pendiente:
+        unidas.append(pendiente)
+    return unidas
 
 
 def _frase(texto):
@@ -60,6 +116,7 @@ def _frase(texto):
     t = " ".join((texto or "").split())
     for patron, cambio in _CORRECCIONES:
         t = _re.sub(patron, cambio, t, flags=_re.I)
+    t = t.rstrip(" ,;")
     if t and not t.endswith((".", ":", ";")):
         t += "."
     return t[:1].upper() + t[1:]
@@ -138,14 +195,27 @@ def textos(ticket):
     introduccion += f". El presente informe documenta {_y(documenta)}."
 
     actividades = []
-    for a in actas:
-        sistema = f" del sistema de {_minuscula(a.get_sistema_display_corto())}" if a.sistema else ""
+    # 24/12/2026: agrupado por sistema aunque vengan de varias actas (CCTV por un lado, alarma por otro)
+    for sistema, pares in equipos_por_sistema(actas).items():
         for clase, frase in ((EquipoActa.Clase.RETIRADO, "Desmonte y recopilación de los componentes"),
                              (EquipoActa.Clase.INTERVENIDO, "Revisión e intervención de los equipos"),
                              (EquipoActa.Clase.UTILIZADO, "Suministro e instalación de materiales y repuestos")):
-            lista = [e for e in a.equipos.all() if e.clase == clase]
+            lista = [e for _, e in pares if e.clase == clase]
             if lista:
-                actividades.append(f"{frase}{sistema}: {_lista_equipos(lista)}.")
+                actividades.append(f"{frase} del sistema de {sistema}: {_lista_equipos(lista)}.")
+    # Lo que el técnico escribió como hecho en las observaciones del resultado también es actividad realizada
+    hechos, pedidos = [], []
+    for a in actas:
+        for linea in InformeBorrador.lineas(a.observaciones):
+            for o in oraciones(linea):
+                if _REQUIERE.search(o):
+                    pedidos.append(_frase(o))
+                elif _HECHO.search(o.strip()) or o.lower().startswith(("según", "configuraci", "instalaci", "mantenimiento")):
+                    # el acta habla en presente («Se realiza…»); el informe cuenta lo que se hizo
+                    hechos.append(__import__("re").sub(r"\b([Ss]e) realiza\b", r"\1 realizó", _frase(o)))
+                else:
+                    pedidos.append(_frase(o))
+    actividades += list(dict.fromkeys(hechos))
     if any(e.referencia or e.serial or e.placa for e in equipos):
         actividades.append("Registro de los equipos con las referencias, seriales y números de inventario visibles en sus etiquetas.")
     if hay_fotos:
@@ -179,21 +249,33 @@ def textos(ticket):
             conclusiones.append(f"{_n(len(del_cliente), 'equipo es', 'equipos son')} del cliente y se le entregan.")
         if de_janotec:
             conclusiones.append(f"{_n(len(de_janotec), 'equipo es', 'equipos son')} de JANOTEC (alquiler) y regresan a la bodega.")
+    for sistema, pares in equipos_por_sistema(actas, (EquipoActa.Clase.INTERVENIDO, EquipoActa.Clase.UTILIZADO)).items():
+        revisados = sum(1 for _, e in pares if e.clase == EquipoActa.Clase.INTERVENIDO)
+        puestos = sum(1 for _, e in pares if e.clase == EquipoActa.Clase.UTILIZADO)
+        partes = [p for p in (_n(revisados, "equipo revisado e intervenido", "equipos revisados e intervenidos") if revisados else "",
+                              _n(puestos, "elemento instalado o reemplazado", "elementos instalados o reemplazados") if puestos else "") if p]
+        if len(equipos_por_sistema(actas)) > 1 and partes:
+            conclusiones.append(f"Sistema de {sistema}: {_y(partes)}; queda en funcionamiento.")
+    hallazgos = [f"{_frase(e.equipo).rstrip('.')}: {_minuscula(_frase(e.observaciones))}" for e in intervenidos
+                 if __import__("re").search(r"fallo|falla|dañ|sin grabaci|no tiene", e.observaciones, __import__("re").I)]
+    if hallazgos:
+        conclusiones.append("Hallazgos registrados durante la visita: " + " ".join(hallazgos))
+    if pedidos:
+        conclusiones.append("Quedan requerimientos pendientes del cliente, descritos en las recomendaciones.")
     if hay_fotos:
         conclusiones.append("Se realizó el registro fotográfico de la actividad como soporte técnico de la intervención efectuada.")
-    # Las observaciones del resultado: lo que se hizo o cómo quedó va a las conclusiones; lo que se recomienda, a las
-    # recomendaciones (23/12/2026: antes todo iba a recomendaciones, también «Se realiza mantenimiento…»)
-    hecho = _HECHO
-    propias = []
-    for a in actas:
-        for linea in InformeBorrador.lineas(a.observaciones):
-            (conclusiones if hecho.search(linea.strip()) else propias).append(_frase(linea))
+    # Lo que el cliente pidió o queda pendiente va primero en las recomendaciones (lo urgente, marcado)
+    propias = [("Prioritario: " + p[:1].lower() + p[1:]) if "urgente" in p.lower() else p for p in dict.fromkeys(pedidos)]
     recomendaciones = propias + [f"Realizar mantenimiento preventivo del sistema de {sistemas} cada seis meses para conservar su "
                        "funcionamiento y detectar fallas a tiempo."]
     texto_equipos = " ".join(f"{e.equipo} {e.observaciones}" for e in equipos).lower()
     if any(p in texto_equipos for p in ("batería", "bateria", "pila")):
         recomendaciones.append("Verificar periódicamente el nivel de carga de las baterías del sistema y de las pilas de los "
                                "sensores, y reemplazarlas al terminar su vida útil.")
+    if "disco" in texto_equipos and any(p in texto_equipos for p in ("fallo", "falla", "sectores", "dañ")) \
+            and not any("disco" in p.lower() for p in propias):
+        recomendaciones.insert(len(propias), "Reemplazar el disco duro del grabador y verificar que quede grabando: sin él no "
+                                             "hay registro de video para consultar ante un evento.")
     if any(p in texto_equipos for p in ("balun", "adaptador", "fuente", "cable", "utp")):
         recomendaciones.append("Proteger el cableado, los balun y los adaptadores de voltaje de la humedad y de golpes, y "
                                "contar con protección eléctrica (UPS o regulador) para los equipos.")
@@ -590,7 +672,8 @@ def _relacion_equipos(actas, ancho):
     """23/12/2026: tabla de lo que se intervino, instaló o retiró en la visita (del acta), con lo que se le hizo a cada uno."""
     clases = {EquipoActa.Clase.INTERVENIDO: "Intervenido", EquipoActa.Clase.UTILIZADO: "Instalado",
               EquipoActa.Clase.RETIRADO: "Retirado"}
-    equipos = [e for a in actas for e in a.equipos.all() if e.clase in clases]
+    # 24/12/2026: agrupados por sistema (CCTV, alarma…) aunque vengan de varias actas
+    equipos = [e for pares in equipos_por_sistema(actas, tuple(clases)).values() for _, e in pares]
     if not equipos:
         return None
     blanco = ParagraphStyle("cab_rel", parent=E_ETIQUETA, textColor=colors.white, fontSize=8)
@@ -599,7 +682,7 @@ def _relacion_equipos(actas, ancho):
     for i, e in enumerate(equipos, 1):
         cuerpo.append([_p(i, E_CENTRO), _p(e.cantidad or "1", E_CENTRO), _p(_frase(e.equipo).rstrip(".")), _p(e.marca or "N/A"),
                        _p(e.serial or e.referencia or e.placa or "N/A"), _p(clases[e.clase], E_CENTRO),
-                       _p(_frase(e.observaciones) or "—")])
+                       _p(_frase(sin_credenciales(e.observaciones)) or "—")])
     tabla = Table(cuerpo, colWidths=[ancho * x for x in (0.05, 0.07, 0.19, 0.12, 0.13, 0.11, 0.33)], repeatRows=1)
     tabla.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 0.5, BORDE), ("BACKGROUND", (0, 0), (-1, 0), OLIVA),
                                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, TINTE_VERDE]),
@@ -737,15 +820,27 @@ def pdf(borrador, definitivo=False):
         pie = z.nombre + (f": {z.descripcion.strip()}" if z.descripcion.strip() else "")
         celdas += [(foto, pie) for foto in z.fotos.all()]
     grupos = [("Zonas", celdas)] if celdas else []
-    for a in ([] if borrador.es_estudio else actas):  # en el estudio las fotos del acta ya son las zonas
-        for i, e in enumerate(a.equipos.all(), 1):
-            fotos = list(e.fotos.all())
-            if fotos:
-                nombre = _frase(e.equipo).rstrip(".")
-                titulo = f"{len(grupos) + 1}. {nombre}" + "".join(f" · {x}" for x in (e.marca, e.serial and f"Serial {e.serial}") if x)
-                grupos.append((titulo, [(foto, nombre) for foto in fotos]))
-        sueltas = [(ev, "Ubicación de la visita" if "ubicaci" in ev.nombre_original.lower() else ev.get_etapa_display())
-                   for ev in a.evidencias.all() if ev.es_imagen]
+    sueltas, hay_ubicacion = [], False
+    if not borrador.es_estudio:  # en el estudio las fotos del acta ya son las zonas
+        # 24/12/2026: por sistema aunque sean varias actas; las evidencias sueltas al final y la ubicación una sola vez
+        for sistema, pares in equipos_por_sistema(actas).items():
+            for _, e in pares:
+                fotos = list(e.fotos.all())
+                if fotos:
+                    nombre = _frase(e.equipo).rstrip(".")
+                    titulo = f"{len(grupos) + 1}. {nombre}" + "".join(f" · {x}" for x in (e.marca, e.serial and f"Serial {e.serial}") if x)
+                    grupos.append((titulo, [(foto, nombre) for foto in fotos]))
+        for a in actas:
+            for ev in a.evidencias.all():
+                if not ev.es_imagen:
+                    continue
+                if "ubicaci" in ev.nombre_original.lower():
+                    if hay_ubicacion:
+                        continue
+                    hay_ubicacion = True
+                    sueltas.append((ev, "Ubicación de la visita"))
+                else:
+                    sueltas.append((ev, ev.get_etapa_display()))
         if sueltas:
             grupos.append((f"{len(grupos) + 1}. Evidencias del trabajo", sueltas))
     anexo = (_anexo_por_equipo(grupos, ancho) if len(grupos) > 1 or (grupos and grupos[0][0] != "Zonas")
