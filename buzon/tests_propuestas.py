@@ -139,3 +139,17 @@ class SinNitTests(PropuestasCorreoTests):
         with mock.patch("buzon.propuestas.registrar", side_effect=ValueError("PDF raro")):
             r = p.procesar_enviado(correo_propuesta(asunto="Raro"))
         self.assertEqual(r.motivo, "error al leer la propuesta")
+
+
+class FiltrosTests(PropuestasCorreoTests):
+    def test_repetidas_informes_y_empresa_propia(self):
+        p.procesar_enviado(correo_propuesta())
+        p.procesar_enviado(correo_propuesta(asunto="Reenvío", cuerpo="Otra vez"))
+        self.assertEqual(PropuestaCorreo.objects.count(), 1)
+        for nombre in ("Informe_tecnico_JNT-2026-000099_BORRADOR.pdf", "Solicitud_Cotizacion_Tecnologia.pdf",
+                       "A-PCO-FT-12 RFP Mantenimiento.pdf", "INFORME DE REQUERIMIENTOS TECNICOS.pdf"):
+            p.procesar_enviado(correo_propuesta(asunto=nombre, nombre=nombre, pdf=pdf_propuesta(codigo="sin código")))
+        self.assertEqual(PropuestaCorreo.objects.count(), 1)
+        Empresa.objects.create(razon_social="JANO TEC S.A.S", nit="900123456", es_del_grupo=True)
+        from .propuestas import empresa_probable
+        self.assertIsNone(empresa_probable("900123456", [], "JANO TEC S.A.S"))

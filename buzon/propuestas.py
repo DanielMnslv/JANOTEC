@@ -32,6 +32,14 @@ TEXTO_PROPUESTA = re.compile(r"propuesta econ[oó]mica|n[°º.o]*\s*propuesta|co
 CODIGO = re.compile(r"\bPE-\d{4}-\d{2}-\d{2,3}(?:-V\d+)?\b", re.I)
 RADICADO = re.compile(r"\bJNT-\d{4}-\d{6}\b", re.I)
 RELLENO = {"sa", "sas", "s", "a", "esp", "de", "del", "la", "las", "los", "el", "y", "ltda", "cia", "e"}
+# Lo que no es una propuesta nuestra aunque hable de cotizar: informes, solicitudes de cotización (RFP) y
+# documentos de requerimientos (26/12/2026, primera corrida en producción)
+NO_ES_PROPUESTA = re.compile(r"informe|solicitud[\s_-]*(?:de[\s_-]*)?cotizaci|\brfp\b|requerimiento|borrador", re.I)
+
+
+def _empresas_clientes():
+    from accounts.models import Empresa
+    return Empresa.objects.filter(activa=True, es_del_grupo=False)
 
 
 def _llano(t):
@@ -110,7 +118,9 @@ def pdfs_de_propuesta(mensaje):
             continue
         if not contenido:
             continue
-        if NOMBRE_PROPUESTA.search(nombre) or leer_pdf(contenido)["es_propuesta"]:
+        if NO_ES_PROPUESTA.search(nombre) and not CODIGO.search(nombre):
+            continue
+        if NOMBRE_PROPUESTA.search(nombre) or CODIGO.search(leer_pdf(contenido).get("codigo") or ""):
             salida.append((nombre or "propuesta.pdf", contenido))
     return salida
 
@@ -127,19 +137,19 @@ def empresa_probable(nit, destinatarios, cliente_texto):
 
     digitos = re.sub(r"\D", "", nit or "")[:9]
     if len(digitos) >= 8:
-        for e in Empresa.objects.filter(activa=True, nit__isnull=False).exclude(nit=""):
+        for e in _empresas_clientes().filter(nit__isnull=False).exclude(nit=""):
             if re.sub(r"\D", "", e.nit or "")[:9] == digitos:
                 return e
     for d in destinatarios:
         if clientes.es_interno(d):
             continue
-        empresas = clientes.empresas_del_remitente(d)
+        empresas = [e for e in clientes.empresas_del_remitente(d) if not e.es_del_grupo]
         if empresas:
             return empresas[0]
     buscadas = _palabras(cliente_texto)
     if buscadas:
         mejor, puntos = None, 0
-        for e in Empresa.objects.filter(activa=True):
+        for e in _empresas_clientes():
             p = len(buscadas & _palabras(e.razon_social or ""))
             if p > puntos:
                 mejor, puntos = e, p
@@ -197,6 +207,9 @@ def registrar(mensaje, marca, carpeta="", remitente="", asunto="", cuerpo="", en
         if PropuestaCorreo.objects.filter(huella=huella).exists():
             continue
         datos = leer_pdf(contenido)
+        # La misma propuesta enviada otra vez (a otro contacto, o reenviada): se deja la primera
+        if datos["codigo"] and PropuestaCorreo.objects.filter(codigo__iexact=datos["codigo"]).exists():
+            continue
         empresa = empresa_probable(datos["nit"], destinatarios, datos["cliente"])
         ticket, motivo = ticket_probable(datos, empresa, asunto, cuerpo)
         existente = PropuestaVersion.objects.filter(codigo__iexact=datos["codigo"]).first() if datos["codigo"] else None
