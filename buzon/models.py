@@ -11,6 +11,18 @@ from django.urls import reverse
 from django.utils import timezone
 
 
+def nombre_corto(razon_social):
+    """«GASES DEL LLANO S.A. EMPRESA DE SERVICIOS PUBLICOS BIC» → «Gases del Llano»."""
+    import re
+
+    corto = re.split(r"\s+(?:S\.?\s?A\.?\s?S?\.?|LTDA\.?|E\.?S\.?P\.?|EMPRESA DE)(?:\s|$)", razon_social or "", maxsplit=1,
+                     flags=re.I)[0].strip(" .,-")
+    if corto.isupper():
+        corto = " ".join(p if p in ("S.A.", "SAS") else (p.lower() if p.lower() in ("de", "del", "la", "y", "los", "las")
+                                                         else p.capitalize()) for p in corto.split())
+    return corto or razon_social
+
+
 class CorreoCliente(models.Model):
     """Una conversación de correo de un cliente: los mensajes del mismo asunto se juntan en un solo aviso."""
 
@@ -65,11 +77,29 @@ class CorreoCliente(models.Model):
 
     @property
     def cliente(self):
-        """El nombre del cliente o, si coincide con varias empresas, cuáles."""
+        """El nombre del cliente o, si coincide con varias empresas, cuáles.
+
+        26/12/2026: quien aprueba ingresos de varias empresas (p. ej. Fernando Currea) hacía salir tres razones sociales
+        largas. Si el asunto o el correo nombran una sede de una de ellas, se muestra esa empresa con la sede; si no,
+        los nombres cortos («Bioagrícola del Llano / Gases del Cusiana / Gases del Llano»)."""
         if self.empresa_id:
             return self.empresa.razon_social
-        nombres = [e.razon_social for e in self.empresas.all()]
-        return " / ".join(nombres) if nombres else "Cliente sin identificar"
+        if hasattr(self, "_cliente"):
+            return self._cliente
+        empresas = list(self.empresas.all())
+        if not empresas:
+            self._cliente = "Cliente sin identificar"
+        elif len(empresas) == 1:
+            self._cliente = empresas[0].razon_social
+        else:
+            from .clientes import sedes_en_texto
+
+            sedes = [s for s in sedes_en_texto(f"{self.asunto}\n{self.cuerpo[:1500]}") if s.empresa in empresas]
+            if sedes:
+                self._cliente = f"{nombre_corto(sedes[0].empresa.razon_social)} · sede {sedes[0].nombre} (probable)"
+            else:
+                self._cliente = " / ".join(nombre_corto(e.razon_social) for e in empresas)
+        return self._cliente
 
     def gestionar(self, estado, usuario, nota="", ticket=None):
         self.estado = estado

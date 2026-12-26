@@ -119,6 +119,10 @@ def coordinacion(usuario):
         grupos.append(_grupo("correos", "Correos de clientes", "bi-envelope-paper", _correos_clientes(),
                              "Pedidos que llegaron por correo al buzón del Coordinador TIC: cree el ticket o márquelos.",
                              reverse("buzon:bandeja")))
+        grupos.append(_grupo("propuestas_correo", "Propuestas enviadas por correo", "bi-file-earmark-text",
+                             _propuestas_correo(),
+                             "Propuestas que JANOTEC le mandó a clientes por correo: asígnelas a su ticket (no se reenvían).",
+                             reverse("buzon:propuestas")))
         grupos.append(_grupo("monitoreo", "Central de monitoreo", "bi-camera-video", _novedades_monitoreo(),
                              "Fallas que reporta la central de monitoreo y aún no tienen ticket: créelo para programarlas.",
                              reverse("buzon:monitoreo")))
@@ -175,6 +179,26 @@ def coordinacion(usuario):
                          "Registradas tarde, sin ubicación, lejos del sitio o por otra persona: apruébelas o recházelas.",
                          ver_todo=reverse("cronograma:horas_extras")))
     return grupos
+
+
+def _propuestas_correo():
+    """26/12/2026: propuestas que salieron por correo y aún no están en su ticket (buzon/propuestas.py)."""
+    from django.db import DatabaseError
+
+    from buzon.models import PropuestaCorreo, nombre_corto
+    try:
+        nuevas = list(PropuestaCorreo.objects.filter(estado=PropuestaCorreo.Estado.NUEVA)
+                      .select_related("empresa", "ticket").order_by("enviada")[:30])
+    except DatabaseError:
+        return []
+    items = []
+    for p in nuevas:
+        valor = f" · ${p.valor:,.0f} sin IVA".replace(",", ".") if p.valor else ""
+        sugerido = f" · ticket sugerido {p.ticket.radicado}" if p.ticket_id else " · elegir ticket"
+        cliente = nombre_corto(p.empresa.razon_social) if p.empresa_id else (p.cliente_texto or "cliente por elegir")
+        items.append(_item(f"{p.codigo or p.nombre_archivo} · {cliente}", f"Enviada {_hace(p.enviada)}{valor}{sugerido}.",
+                           reverse("buzon:propuestas"), "Asignar"))
+    return items
 
 
 def _correos_clientes():

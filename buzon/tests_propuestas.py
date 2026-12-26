@@ -153,3 +153,20 @@ class FiltrosTests(PropuestasCorreoTests):
         Empresa.objects.create(razon_social="JANO TEC S.A.S", nit="900123456", es_del_grupo=True)
         from .propuestas import empresa_probable
         self.assertIsNone(empresa_probable("900123456", [], "JANO TEC S.A.S"))
+
+
+class NombreClienteTests(TestCase):
+    def test_nombre_corto_y_sede_probable(self):
+        from .models import CorreoCliente, nombre_corto
+        self.assertEqual(nombre_corto("GASES DEL LLANO S.A. EMPRESA DE SERVICIOS PUBLICOS BIC"), "Gases del Llano")
+        self.assertEqual(nombre_corto("GASES DEL CUSIANA S.A.S. EMPRESA DE SERVICIOS PUBLICOS BIC"), "Gases del Cusiana")
+        self.assertEqual(nombre_corto("Servicios Postales Nacionales S.A.S."), "Servicios Postales Nacionales")
+        a = Empresa.objects.create(razon_social="GASES DEL LLANO S.A. EMPRESA DE SERVICIOS PUBLICOS BIC", nit="1")
+        b = Empresa.objects.create(razon_social="GASES DEL CUSIANA S.A.S. EMPRESA DE SERVICIOS PUBLICOS BIC", nit="2")
+        Sede.objects.create(empresa=a, nombre="EDS El Yopo", ciudad="Yopal")
+        c = CorreoCliente.objects.create(hilo="x", remitente="f@grupodellano.com", asunto="Re: Solicitud apoyo cámara Eds El Yopo")
+        c.empresas.set([a, b])
+        self.assertEqual(c.cliente, "Gases del Llano · sede EDS El Yopo (probable)")
+        c2 = CorreoCliente.objects.create(hilo="y", remitente="f@grupodellano.com", asunto="Re: Solicitud revisión alarmas")
+        c2.empresas.set([a, b])
+        self.assertEqual(sorted(c2.cliente.split(" / ")), ["Gases del Cusiana", "Gases del Llano"])

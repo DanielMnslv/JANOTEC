@@ -283,18 +283,24 @@ def _grupos(request, datos):
                 Enlace("Cerrados", panel + "?estado=cerrado", "bi-archive", en_panel("cerrado")),
                 Enlace("Todos", panel + "?estado=", "bi-list-ul", en_panel(""))]
             # 17/12/2026: correos de clientes por revisar (buzón del Coordinador TIC)
-            correos = monitoreo = None
+            correos = monitoreo = propuestas_correo = None
             if usuario.es_coordinador:
                 from buzon.monitoreo import por_programar
                 from buzon.permisos import por_revisar
                 en_monitoreo = ns == "buzon" and u in ("monitoreo", "monitoreo_subir", "reporte", "novedad_gestionar")
+                from buzon.propuestas import por_asignar
+                en_propuestas = ns == "buzon" and u.startswith("propuesta")
                 correos = Enlace("Correos de clientes", reverse("buzon:bandeja"), "bi-envelope-paper",
-                                 ns == "buzon" and not en_monitoreo, por_revisar(), "danger", "Correos de clientes por revisar")
+                                 ns == "buzon" and not en_monitoreo and not en_propuestas, por_revisar(), "danger",
+                                 "Correos de clientes por revisar")
+                # 26/12/2026: propuestas que salieron por correo y faltan en su ticket
+                propuestas_correo = Enlace("Propuestas del correo", reverse("buzon:propuestas"), "bi-file-earmark-text",
+                                           en_propuestas, por_asignar(), "warning", "Propuestas enviadas por correo por asignar")
                 # 18/12/2026: sedes con fallas que reportó la central de monitoreo y aún no tienen ticket
                 monitoreo = Enlace("Novedades de monitoreo", reverse("buzon:monitoreo"), "bi-camera-video", en_monitoreo,
                                    por_programar(), "warning", "Sedes con novedades de la central sin ticket")
             tecnica = [con_pestanas("Bandeja de tickets", panel, "bi-inboxes", u == "panel" and not ns, etapas),
-                       cronograma, actas, material, correos, monitoreo]
+                       cronograma, actas, material, correos, propuestas_correo, monitoreo]
         else:
             # El técnico: sus visitas → cronograma → acta → informe; luego sus horas y su material
             c = _conteo_tecnica(usuario)
